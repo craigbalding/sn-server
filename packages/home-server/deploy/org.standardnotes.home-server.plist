@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>org.standardnotes.home-server</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/absolute/path/to/server/packages/home-server/deploy/start.sh</string>
+    <string>/absolute/path/to/private/state</string>
+    <string>https://bristol.example-tailnet.ts.net</string>
+    <string>3127</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>SN_NODE_BIN</key>
+    <string>/opt/homebrew/opt/node@24/bin/node</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
+  <key>ThrottleInterval</key>
+  <integer>10</integer>
+  <key>ExitTimeOut</key>
+  <integer>30</integer>
+  <key>StandardOutPath</key>
+  <string>/absolute/path/to/private/state/home-server.log</string>
+  <key>StandardErrorPath</key>
+  <string>/absolute/path/to/private/state/home-server.error.log</string>
+</dict>
+</plist>
