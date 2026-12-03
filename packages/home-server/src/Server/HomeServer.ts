@@ -13,6 +13,7 @@ import helmet from 'helmet'
 import * as cors from 'cors'
 import * as cookieParser from 'cookie-parser'
 import * as http from 'http'
+import { createHmac, randomBytes } from 'crypto'
 import { text, json, Request, Response, NextFunction, raw } from 'express'
 import * as winston from 'winston'
 import { PassThrough } from 'stream'
@@ -42,7 +43,7 @@ export class HomeServer implements HomeServerInterface {
       const serviceContainer = new ServiceContainer()
       const directCallDomainEventPublisher = new DirectCallDomainEventPublisher()
 
-      const environmentOverrides = {
+      const environmentOverrides: Record<string, string> = {
         DB_TYPE: 'sqlite',
         CACHE_TYPE: 'memory',
         DB_SQLITE_DATABASE_PATH: `${configuration.dataDirectoryPath}/database/home_server.sqlite`,
@@ -53,6 +54,13 @@ export class HomeServer implements HomeServerInterface {
 
       const env: Env = new Env(environmentOverrides)
       env.load()
+
+      if (env.get('CACHE_TYPE') === 'memory') {
+        // Used valet tokens live in memory. Invalidate outstanding tokens each time that cache is reset.
+        environmentOverrides.VALET_TOKEN_SECRET = createHmac('sha256', env.get('VALET_TOKEN_SECRET'))
+          .update(randomBytes(32))
+          .digest('hex')
+      }
 
       const requestPayloadLimit = env.get('HTTP_REQUEST_PAYLOAD_LIMIT_MEGABYTES', true)
         ? `${+env.get('HTTP_REQUEST_PAYLOAD_LIMIT_MEGABYTES', true)}mb`
@@ -239,7 +247,8 @@ export class HomeServer implements HomeServerInterface {
 
       const port = env.get('PORT', true) ? +env.get('PORT', true) : 3000
 
-      const serverInstance = server.build().listen(port)
+      const bindAddress = env.get('BIND_ADDRESS', true)
+      const serverInstance = http.createServer(server.build())
 
       const keepAliveTimeout = env.get('HTTP_KEEP_ALIVE_TIMEOUT', true)
         ? +env.get('HTTP_KEEP_ALIVE_TIMEOUT', true)
@@ -247,16 +256,25 @@ export class HomeServer implements HomeServerInterface {
 
       serverInstance.keepAliveTimeout = keepAliveTimeout
 
-      this.serverInstance = serverInstance
-
-      process.on('SIGTERM', () => {
-        logger.info('SIGTERM signal received: closing HTTP server')
-        serverInstance.close(() => {
-          logger.info('HTTP server closed')
-        })
+      await new Promise<void>((resolve, reject) => {
+        const onError = (error: Error) => reject(error)
+        serverInstance.once('error', onError)
+        const onListening = () => {
+          serverInstance.off('error', onError)
+          resolve()
+        }
+        if (bindAddress) {
+          serverInstance.listen(port, bindAddress, onListening)
+        } else {
+          serverInstance.listen(port, onListening)
+        }
       })
 
-      logger.info(`Server started on port ${port}. Log level: ${env.get('LOG_LEVEL', true)}.`)
+      this.serverInstance = serverInstance
+
+      const address = serverInstance.address()
+      const listeningPort = address && typeof address !== 'string' ? address.port : port
+      logger.info(`Server started on port ${listeningPort}. Log level: ${env.get('LOG_LEVEL', true)}.`)
 
       return Result.ok('Server started.')
     } catch (error) {
@@ -272,6 +290,13 @@ export class HomeServer implements HomeServerInterface {
         return Result.fail('Home server is not running.')
       }
 
+      const serverInstance = this.serverInstance
+      await new Promise<void>((resolve, reject) => {
+        serverInstance.close((error) => (error ? reject(error) : resolve()))
+        serverInstance.closeIdleConnections?.()
+      })
+      this.serverInstance = undefined
+
       for (const loggerName of this.loggerNames) {
         winston.loggers.close(loggerName)
       }
@@ -279,11 +304,6 @@ export class HomeServer implements HomeServerInterface {
       if (this.logStream) {
         this.logStream.end()
       }
-
-      this.serverInstance.close()
-      this.serverInstance.unref()
-
-      this.serverInstance = undefined
 
       return Result.ok('Server stopped.')
     } catch (error) {
@@ -307,7 +327,7 @@ export class HomeServer implements HomeServerInterface {
     endsAt?: Date
     cancelPreviousSubscription?: boolean
   }): Promise<Result<string>> {
-    if (!this.isRunning() || !this.authService) {
+    if (!(await this.isRunning()) || !this.authService) {
       return Result.fail('Home server is not running.')
     }
 

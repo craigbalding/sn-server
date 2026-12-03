@@ -55,6 +55,7 @@ import { SharedVaultValetTokenAuthMiddleware } from '../Infra/InversifyExpress/M
 import { RecalculateQuota } from '../Domain/UseCase/RecalculateQuota/RecalculateQuota'
 import { FileQuotaRecalculationRequestedEventHandler } from '../Domain/Handler/FileQuotaRecalculationRequestedEventHandler'
 import { ValetTokenRepositoryInterface } from '../Domain/ValetToken/ValetTokenRepositoryInterface'
+import { InMemoryValetTokenRepository } from '../Infra/InMemory/InMemoryValetTokenRepository'
 import { RedisValetTokenRepository } from '../Infra/Redis/RedisValetTokenRepository'
 
 export class ContainerConfigLoader {
@@ -105,19 +106,6 @@ export class ContainerConfigLoader {
 
     container.bind<TimerInterface>(TYPES.Files_Timer).toConstantValue(new Timer())
 
-    container.bind(TYPES.Files_REDIS_URL).toConstantValue(env.get('REDIS_URL'))
-
-    const redisUrl = container.get(TYPES.Files_REDIS_URL) as string
-    const isRedisInClusterMode = redisUrl.indexOf(',') > 0
-    let redis
-    if (isRedisInClusterMode) {
-      redis = new Redis.Cluster(redisUrl.split(','))
-    } else {
-      redis = new Redis(redisUrl)
-    }
-
-    container.bind(TYPES.Files_Redis).toConstantValue(redis)
-
     // services
     container
       .bind<TokenDecoderInterface<ValetTokenData>>(TYPES.Files_ValetTokenDecoder)
@@ -126,9 +114,28 @@ export class ContainerConfigLoader {
       .bind<DomainEventFactoryInterface>(TYPES.Files_DomainEventFactory)
       .toConstantValue(new DomainEventFactory(container.get<TimerInterface>(TYPES.Files_Timer)))
 
-    container
-      .bind<ValetTokenRepositoryInterface>(TYPES.Files_ValetTokenRepository)
-      .toConstantValue(new RedisValetTokenRepository(container.get<Redis>(TYPES.Files_Redis)))
+    if (isConfiguredForHomeServer && isConfiguredForInMemoryCache) {
+      container
+        .bind<ValetTokenRepositoryInterface>(TYPES.Files_ValetTokenRepository)
+        .toConstantValue(new InMemoryValetTokenRepository())
+    } else {
+      container.bind(TYPES.Files_REDIS_URL).toConstantValue(env.get('REDIS_URL'))
+
+      const redisUrl = container.get(TYPES.Files_REDIS_URL) as string
+      const isRedisInClusterMode = redisUrl.indexOf(',') > 0
+      let redis
+      if (isRedisInClusterMode) {
+        redis = new Redis.Cluster(redisUrl.split(','))
+      } else {
+        redis = new Redis(redisUrl)
+      }
+
+      container.bind(TYPES.Files_Redis).toConstantValue(redis)
+
+      container
+        .bind<ValetTokenRepositoryInterface>(TYPES.Files_ValetTokenRepository)
+        .toConstantValue(new RedisValetTokenRepository(container.get<Redis>(TYPES.Files_Redis)))
+    }
 
     if (isConfiguredForInMemoryCache) {
       container
