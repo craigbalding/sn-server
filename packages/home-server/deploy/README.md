@@ -123,6 +123,51 @@ launchctl bootstrap "$DOMAIN" "$PLIST"
 
 Use `launchctl print "$DOMAIN/$LABEL"` for status and `launchctl bootout "$DOMAIN/$LABEL"` to stop. Run `bootstrap` again to start after stopping. Inspect the two log files and the health check after startups. To uninstall, stop the agent, remove its plist, and leave the state directory in place. If the Serve mapping at 443 is dedicated to this server, remove it with `tailscale serve --https=443 off` after inspecting `tailscale serve status`. Keep any unrelated Serve mappings.
 
+## Test the Seatbelt sandbox
+
+On macOS, the same launcher applies the default-deny Seatbelt profile from Terminal and launchd. It requires Homebrew Node, a pre-created owner-only state directory, and macOS with `/usr/bin/realpath` and `/usr/bin/sandbox-exec`. Startup fails if the profile cannot be applied. Apple has deprecated `sandbox-exec`. Test again after macOS or Node upgrades.
+
+The profile gives Node read access to the application workspaces, Yarn packages, and the Homebrew runtime and libraries. Keep unrelated private files outside those paths. The service can write within its state directory and accept loopback traffic on the selected port. Tailscale Serve runs separately. The file entitlement command uses the same profile with an ephemeral loopback bind.
+
+From the setup Terminal, paste this block. It uses disposable state and port 13127, so you can run it alongside the normal service. A port already in use causes the check to fail.
+
+```sh
+CHECK_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/sn-seatbelt.XXXXXXXX")"
+mkdir -m 700 "$CHECK_ROOT/state"
+printf 'outside the service state\n' > "$CHECK_ROOT/outside"
+"$REPO/packages/home-server/deploy/seatbelt-exec.sh" "$CHECK_ROOT/state" 13127 \
+  "$REPO/packages/home-server/deploy/check-seatbelt.cjs" \
+  "$CHECK_ROOT/state" "$CHECK_ROOT/outside" 13127
+```
+
+Look for `PASS`. The probe checks state writes and the allowed listener, then expects permission errors for reads and writes outside state, other listeners, and an outgoing connection. If it passes, run the real service with the same disposable state.
+
+```sh
+"$REPO/packages/home-server/deploy/start.sh" "$CHECK_ROOT/state" "$ORIGIN" 13127
+```
+
+From another Terminal, run the following. Expect `OK` and a listener at `127.0.0.1:13127`.
+
+```sh
+curl --fail http://127.0.0.1:13127/healthcheck
+lsof -nP -iTCP:13127 -sTCP:LISTEN
+```
+
+Stop the test server with Ctrl-C. Install or restart the regular LaunchAgent using the commands above. If you already have the agent running, this block reloads it and waits for the sandboxed service.
+
+```sh
+launchctl bootout "$DOMAIN/$LABEL" &&
+  launchctl bootstrap "$DOMAIN" "$PLIST" &&
+  curl --fail --retry 10 --retry-connrefused --retry-delay 1 "http://127.0.0.1:$PORT/healthcheck" &&
+  curl --fail "$ORIGIN/healthcheck"
+```
+
+Verify sign-in, note sync, attachment upload and download through the HTTPS URL. Restart once more and verify the same note and attachment are present. To investigate a startup denial, run the foreground test with disposable state and check the macOS unified log.
+
+```sh
+log show --last 5m --style compact --predicate 'eventMessage CONTAINS[c] "Sandbox: node"'
+```
+
 ## Backup, restore, upgrade and rollback
 
 1. Stop the agent and wait for it to exit before copying SQLite and attachments. The commands below write a dated archive to a private directory under your home folder. Treat the backup as sensitive and store it encrypted.
