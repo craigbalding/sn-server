@@ -125,22 +125,23 @@ Use `launchctl print "$DOMAIN/$LABEL"` for status and `launchctl bootout "$DOMAI
 
 ## Test the Seatbelt sandbox
 
-On macOS, the same launcher applies the default-deny Seatbelt profile from Terminal and launchd. It requires Homebrew Node, a pre-created owner-only state directory, and macOS with `/usr/bin/realpath` and `/usr/bin/sandbox-exec`. Startup fails if the profile cannot be applied. Apple has deprecated `sandbox-exec`. Test again after macOS or Node upgrades.
+On macOS, the same launcher applies the default-deny Seatbelt profile from Terminal and launchd. It requires Homebrew Node, a pre-created owner-only state directory, and macOS with `realpath` on PATH and `/usr/bin/sandbox-exec`. Startup fails if the profile cannot be applied. Apple has deprecated `sandbox-exec`. Test again after macOS or Node upgrades.
 
 The profile gives Node read access to the application workspaces, Yarn packages, and the Homebrew runtime and libraries. Keep unrelated private files outside those paths. The service can write within its state directory and accept loopback traffic on the selected port. Tailscale Serve runs separately. The file entitlement command uses the same profile with an ephemeral loopback bind.
 
-From the setup Terminal, paste this block. It uses disposable state and port 13127, so you can run it alongside the normal service. A port already in use causes the check to fail.
+From the setup Terminal, paste this block. It uses disposable state and port 13127, so you can run it alongside the normal service. First it prints the Node version under Seatbelt, without starting Home Server. The permission probe runs only if Node starts successfully.
 
 ```sh
 CHECK_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/sn-seatbelt.XXXXXXXX")"
 mkdir -m 700 "$CHECK_ROOT/state"
 printf 'outside the service state\n' > "$CHECK_ROOT/outside"
-"$REPO/packages/home-server/deploy/seatbelt-exec.sh" "$CHECK_ROOT/state" 13127 \
+"$REPO/packages/home-server/deploy/seatbelt-exec.sh" "$CHECK_ROOT/state" 13127 --version &&
+  "$REPO/packages/home-server/deploy/seatbelt-exec.sh" "$CHECK_ROOT/state" 13127 \
   "$REPO/packages/home-server/deploy/check-seatbelt.cjs" \
   "$CHECK_ROOT/state" "$CHECK_ROOT/outside" 13127
 ```
 
-Look for `PASS`. The probe checks state writes and the allowed listener, then expects permission errors for reads and writes outside state, other listeners, and an outgoing connection. If it passes, run the real service with the same disposable state.
+Look for the Node version followed by `PASS`. If Node aborts before printing its version, save the full `dyld` error and run the log command below before continuing. A busy port also causes the probe to fail. The probe checks state writes and the allowed listener, then expects permission errors for reads and writes outside state, other listeners, and an outgoing connection. If it passes, run the real service with the same disposable state.
 
 ```sh
 "$REPO/packages/home-server/deploy/start.sh" "$CHECK_ROOT/state" "$ORIGIN" 13127

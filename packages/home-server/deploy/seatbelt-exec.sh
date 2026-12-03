@@ -7,7 +7,11 @@ shift 2
 
 repo=$(CDPATH='' cd -- "$(dirname -- "$0")/../../.." && pwd -P)
 node_bin=$(command -v "${SN_NODE_BIN:-node}")
-node_path=$(/usr/bin/realpath "$node_bin")
+realpath_bin=$(command -v realpath) || {
+  printf '%s\n' 'Seatbelt startup requires realpath on PATH.' >&2
+  exit 1
+}
+node_path=$("$realpath_bin" "$node_bin")
 case "$node_path" in
   */Cellar/node@24/*/bin/node) brew_prefix=${node_path%/Cellar/node@24/*} ;;
   */Cellar/node/*/bin/node) brew_prefix=${node_path%/Cellar/node/*} ;;
@@ -17,8 +21,8 @@ case "$node_path" in
     ;;
 esac
 
-state=$(/usr/bin/realpath "$state")
-home=$(/usr/bin/realpath "${HOME:?HOME is required}")
+state=$("$realpath_bin" "$state")
+home=$("$realpath_bin" "${HOME:?HOME is required}")
 case "$state/" in
   "$repo/"*|/) printf '%s\n' 'Use a private state directory outside the checkout.' >&2; exit 1 ;;
 esac
@@ -42,4 +46,4 @@ esac
 exec /usr/bin/sandbox-exec -f "$repo/packages/home-server/deploy/home-server.sb" \
   -D "NODE=$node_path" -D "REPO=$repo" -D "STATE=$state" \
   -D "BREW_PREFIX=$brew_prefix" -D "CELLAR=$brew_prefix/Cellar" \
-  -D "LISTENER=127.0.0.1:$port" "$node_path" "$@"
+  -D "LISTENER=localhost:$port" "$node_path" "$@"
