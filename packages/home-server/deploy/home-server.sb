@@ -4,6 +4,8 @@
 ;; Runtime and application files are read-only. Homebrew libraries may resolve
 ;; through opt or lib symlinks into the Cellar.
 (allow file-read-metadata)
+;; dyld's cache finder opens / as a directory before looking up cache paths.
+(allow file-read-data (literal "/"))
 (allow file-read* file-map-executable
   (literal (param "NODE"))
   (subpath (param "CELLAR"))

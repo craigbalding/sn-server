@@ -141,7 +141,7 @@ printf 'outside the service state\n' > "$CHECK_ROOT/outside"
   "$CHECK_ROOT/state" "$CHECK_ROOT/outside" 13127
 ```
 
-Look for the Node version followed by `PASS`. If Node aborts before printing its version, save the full `dyld` error and run the log command below before continuing. A busy port also causes the probe to fail. The probe checks state writes and the allowed listener, then expects permission errors for reads and writes outside state, other listeners, and an outgoing connection. If it passes, run the real service with the same disposable state.
+Look for the Node version followed by `PASS`. If Node aborts before printing its version, capture the full `dyld` error and the matching crash report from Console, then run the log command below before continuing. A loader abort can produce an empty sandbox log. A busy port also causes the probe to fail. The probe checks state writes and the allowed listener, then expects permission errors for reads and writes outside state, other listeners, and an outgoing connection. If it passes, run the real service with the same disposable state.
 
 ```sh
 "$REPO/packages/home-server/deploy/start.sh" "$CHECK_ROOT/state" "$ORIGIN" 13127
