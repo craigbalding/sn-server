@@ -84,7 +84,7 @@ function provisionFiles(args: string[]): (server: HomeServer) => Promise<void> {
   const subscriptionId = Number(id)
   const uploadBytesLimit = Number(quota)
   if (
-    args.length !== 4 ||
+    (args.length !== 4 && args.length !== 5) ||
     !username ||
     !/^\d+$/.test(id) ||
     !Number.isSafeInteger(subscriptionId) ||
@@ -95,7 +95,9 @@ function provisionFiles(args: string[]): (server: HomeServer) => Promise<void> {
     !Number.isSafeInteger(uploadBytesLimit) ||
     uploadBytesLimit < 1
   ) {
-    throw new Error('Usage: start.sh STATE HTTPS_ORIGIN --provision-files EMAIL SUBSCRIPTION_ID EXPIRATION QUOTA_BYTES')
+    throw new Error(
+      'Usage: start.sh STATE HTTPS_ORIGIN --provision-files EMAIL SUBSCRIPTION_ID EXPIRATION QUOTA_BYTES [port]',
+    )
   }
 
   return async (server) => {
@@ -119,7 +121,8 @@ async function start(): Promise<void> {
   if (!directory || !isAbsolute(directory) || !publicUrl || (!isProvisioning && args.length > 0)) {
     throw new Error('Usage: start.sh /absolute/state/directory https://hostname [port]')
   }
-  if (!isProvisioning && (!/^\d+$/.test(mode) || +mode < 1 || +mode > 65535)) {
+  const port = isProvisioning ? args[4] ?? '13128' : mode
+  if (!/^\d+$/.test(port) || +port < 1 || +port > 65535) {
     throw new Error('Port must be an integer from 1 through 65535.')
   }
 
@@ -170,7 +173,7 @@ async function start(): Promise<void> {
         NODE_ENV: 'production',
         LOG_LEVEL: 'info',
         BIND_ADDRESS: '127.0.0.1',
-        PORT: isProvisioning ? '0' : mode,
+        PORT: port,
         DB_TYPE: 'sqlite',
         CACHE_TYPE: 'memory',
         FILES_SERVER_URL: origin.origin,

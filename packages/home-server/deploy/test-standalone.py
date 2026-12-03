@@ -195,10 +195,13 @@ def main():
             secret_file = state / "secrets.json"
             original_secrets = secret_file.read_bytes()
             assert secret_file.stat().st_mode & 0o777 == 0o600
-            subprocess.run(
-                [LAUNCHER, state, origin, "--provision-files", email, "1001", "2099-01-01T00:00:00Z", "1048576"],
+            provision_port = free_port()
+            provisioned = subprocess.run(
+                [LAUNCHER, state, origin, "--provision-files", email, "1001", "2099-01-01T00:00:00Z",
+                 "1048576", str(provision_port)],
                 check=True, capture_output=True, timeout=20,
             )
+            assert f"Server started on port {provision_port}." in provisioned.stdout.decode()
 
             with launcher(root, state, origin, port):
                 assert secret_file.read_bytes() == original_secrets
