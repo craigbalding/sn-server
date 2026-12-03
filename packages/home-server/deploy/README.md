@@ -129,7 +129,7 @@ On macOS, the same launcher applies the default-deny Seatbelt profile from Termi
 
 The profile gives Node read access to the application workspaces, Yarn packages, and the Homebrew runtime and libraries. Keep unrelated private files outside those paths. The service can write within its state directory and accept loopback traffic on the selected port. Tailscale Serve runs separately. The file entitlement command uses the same profile with a separate loopback listener on port 13128, outside the default Serve mapping. The listener closes when provisioning finishes.
 
-From the setup Terminal, paste this block. It uses disposable state and port 13127, so you can run it alongside the normal service. First it prints the Node version under Seatbelt, without starting Home Server. The permission probe runs only if Node starts successfully.
+From the setup Terminal, paste this block while still in the checkout. The launcher enters the private state directory before starting Node, and the probe checks that working directory. It uses disposable state and port 13127, so you can run it alongside the normal service. First it prints the Node version under Seatbelt, without starting Home Server. The permission probe runs only if Node starts successfully.
 
 ```sh
 CHECK_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/sn-seatbelt.XXXXXXXX")"

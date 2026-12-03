@@ -43,6 +43,9 @@ case "$port" in
   ''|*[!0-9]*) printf '%s\n' 'Seatbelt requires a numeric listener port.' >&2; exit 1 ;;
 esac
 
+# Node can query its working directory before the app starts.
+cd "$state"
+
 exec /usr/bin/sandbox-exec -f "$repo/packages/home-server/deploy/home-server.sb" \
   -D "NODE=$node_path" -D "REPO=$repo" -D "STATE=$state" \
   -D "BREW_PREFIX=$brew_prefix" -D "CELLAR=$brew_prefix/Cellar" \

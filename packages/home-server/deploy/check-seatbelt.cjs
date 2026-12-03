@@ -9,6 +9,7 @@ function permissionDenied(error) {
 }
 
 async function check(state, sentinel, port) {
+  assert.equal(process.cwd(), fs.realpathSync.native(state))
   const withinState = path.join(state, 'probe')
   fs.writeFileSync(withinState, 'ok', { flag: 'wx' })
   assert.equal(fs.readFileSync(withinState, 'utf8'), 'ok')
