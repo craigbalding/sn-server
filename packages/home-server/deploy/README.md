@@ -97,7 +97,7 @@ if [ -n "$ACCOUNT_EMAIL" ] && [ -n "$EXPIRATION_UTC" ]; then
 fi
 ```
 
-Start the server again and sign in or refresh subscription features in your client. Provisioning runs locally as the user who owns the state directory.
+Start the server again and sign in or refresh subscription features in your client. Provisioning runs locally as the user who owns the state directory. If port 13128 is already in use, append a free port to the provisioning command. Choose a port outside your Serve mappings.
 
 ### Install the user LaunchAgent
 
@@ -127,7 +127,7 @@ Use `launchctl print "$DOMAIN/$LABEL"` for status and `launchctl bootout "$DOMAI
 
 On macOS, the same launcher applies the default-deny Seatbelt profile from Terminal and launchd. It requires Homebrew Node, a pre-created owner-only state directory, and macOS with `realpath` on PATH and `/usr/bin/sandbox-exec`. Startup fails if the profile cannot be applied. Apple has deprecated `sandbox-exec`. Test again after macOS or Node upgrades.
 
-The profile gives Node read access to the application workspaces, Yarn packages, and the Homebrew runtime and libraries. Keep unrelated private files outside those paths. The service can write within its state directory and accept loopback traffic on the selected port. Tailscale Serve runs separately. The file entitlement command uses the same profile with an ephemeral loopback bind.
+The profile gives Node read access to the application workspaces, Yarn packages, and the Homebrew runtime and libraries. Keep unrelated private files outside those paths. The service can write within its state directory and accept loopback traffic on the selected port. Tailscale Serve runs separately. The file entitlement command uses the same profile with a separate loopback listener on port 13128, outside the default Serve mapping. The listener closes when provisioning finishes.
 
 From the setup Terminal, paste this block. It uses disposable state and port 13127, so you can run it alongside the normal service. First it prints the Node version under Seatbelt, without starting Home Server. The permission probe runs only if Node starts successfully.
 
