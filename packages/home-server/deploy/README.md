@@ -4,63 +4,56 @@ Home Server runs as your macOS user with SQLite, local attachments and in-memory
 
 ## Build from source
 
-The commands in this section execute build tools as your current user. To test a dedicated account that applies Seatbelt before Yarn starts, see [Build with a separate macOS account](#build-with-a-separate-macos-account).
-
-This deployment was developed against upstream revision `b6029d5fd8c7835cfb41edb1d17392b12c500cf0`. Use a checkout of this patch and record `git rev-parse HEAD` for each installed release. The lockfile resolves internal packages from the workspace, including `@standardnotes/domain-events-infra`.
-
-Install native ARM64 Node 24 LTS and the Xcode Command Line Tools. For example, with Apple Silicon Homebrew use `brew install node@24` and `xcode-select --install` if the tools are missing. The upstream `.nvmrc` and workspace engine ranges describe Node 20-era CI. Node 24.22.3 was verified on Linux with the pinned Yarn 4.0.2 and SQLite 5.1.6 N-API binding. Yarn 4 can run this source build with the existing engine metadata. The published SQLite 5.1.6 and gRPC 1.12.4 ARM64 macOS artifacts are available. Run the native SQLite check below on the Mac before enabling the service.
-
-Open Terminal in the patched checkout. You can also type `cd ` with a trailing space, drag the checkout folder from Finder into Terminal, then press Return. Paste the commands below from anywhere inside that checkout. Keep using the same Terminal session so the later commands can reuse the settings.
-
-```sh
-REPO="$(git rev-parse --show-toplevel)" && cd "$REPO"
-export SN_NODE_BIN="$(brew --prefix node@24)/bin/node"
-export PATH="$(dirname "$SN_NODE_BIN"):$PATH"
-"$SN_NODE_BIN" -p 'process.version + " " + process.arch'
-yarn() { node .yarn/releases/yarn-4.0.2.cjs "$@"; }
-yarn install --immutable
-yarn workspaces foreach -Rpt --from @standardnotes/home-server run build
-yarn workspace @standardnotes/auth-server node -e '
-  const db = new (require("sqlite3").Database)(":memory:");
-  db.get("SELECT sqlite_version() AS version", (err, row) => {
-    if (err) throw err;
-    console.log(row.version);
-    db.close();
-  });
-'
-```
-
-The version check should print `v24.x` and `arm64`. If native installation falls back to a source build, provide the Command Line Tools and Python 3 for node-gyp. If the checkout previously installed dependencies under Rosetta, use a fresh ARM64 checkout or run `yarn rebuild sqlite3 microtime` with the native runtime.
+Build on the Apple Silicon Mac mini as `sn-build` with dependency install hooks disabled. The operator starts the build from a reviewed checkout. Seatbelt confines Yarn and the compiler to the build workspace and denies IP networking. The user who will run the LaunchAgent receives and tests a separate copy of the release. Tart is the rehearsal environment for this setup.
 
 ### Build with a separate macOS account
 
-**Tart results.** On Apple Silicon, the build account at `9f947b2` passed the outside read, write and TCP denial probes. With local corrections for Homebrew library access, Yarn's virtual SQLite directory and the port-collision fixture, the build loaded SQLite 3.41.1 and the service user passed local HTTPS, note sync, attachment integrity, restart and restore. A clean Tart run of the corrected script is pending before Mac mini deployment.
+Install native ARM64 Homebrew Node 24, Python 3 and the Xcode Command Line Tools. Use `brew install node@24` and, if the tools are missing, `xcode-select --install`. Upstream declares Node `>=18.0.0 <21.0.0`. This fork tested Node 24.20.0 on Apple Silicon.
 
-Use the [SafeYOLO account setup](https://github.com/craigbalding/safeyolo/blob/a6f4ed99953e71ffbe403ab7b8106713f49a4859/contrib/macos-seatbelt-agent/README.md) as a reference. Its SSH launcher attaches Seatbelt before the agent shell starts. Here the operator starts a single build locally. Use a fresh Standard account called `sn-build` with no sudo grants, credentials, login sessions, or scheduled jobs. The build needs neither Remote Login nor Tailscale. The [SafeYOLO validation record](https://github.com/craigbalding/safeyolo/blob/a6f4ed99953e71ffbe403ab7b8106713f49a4859/contrib/macos-seatbelt-agent/VALIDATION.md) describes additional grants on the physical Mac for VM workloads. Keep the existing `sy-agent` setup separate.
-
-From your administrator terminal on the guest, create the account once. The command prompts for a new password. Keep it with the operator. If the short name already exists, verify it is the dedicated build account before using it.
+From the administrator account that will run the LaunchAgent, create the build account once. The command prompts for a new password. Keep the password with the operator. If the short name already exists, verify it is your dedicated build account before continuing.
 
 ```sh
 sudo sysadminctl -addUser sn-build -fullName "Standard Notes Build" -shell /usr/bin/false -password -
 ```
 
-With Homebrew `node@24`, Python 3 and the Command Line Tools installed, open Terminal in the checkout of the revision to test. Run this command as your ordinary administrator user.
+Keep `sn-build` free of sudo grants, credentials, login sessions and scheduled jobs. It needs no SSH or Tailscale access. The [SafeYOLO account setup](https://github.com/craigbalding/safeyolo/blob/a6f4ed99953e71ffbe403ab7b8106713f49a4859/contrib/macos-seatbelt-agent/README.md) provides the precedent for attaching Seatbelt before starting a shell. This build uses its own [local build profile](build-account.sb).
+
+Open Terminal in the checkout of the reviewed revision. From that account, run the following and keep the Terminal session open for setup.
 
 ```sh
 cd "$(git rev-parse --show-toplevel)" && ./packages/home-server/deploy/test-build-account.sh
 ```
 
-The first Node check runs `node --version` as `sn-build` with a clean environment before applying Seatbelt. If dyld reports an inaccessible Homebrew library, check that the build account can traverse the path and read the named library. On Tart, owner-only permissions on Brotli prevented the unsandboxed Node binary from starting.
+The operator preflights Node as `sn-build` and stages the [SQLite 5.1.6 ARM64 binding](https://github.com/TryGhost/node-sqlite3/releases/tag/v5.1.6) after verifying its pinned SHA-256. The builder uses the committed Yarn cache and `yarn install --immutable --mode=skip-build`, then explicitly builds the Home Server workspaces. If an update adds, removes or changes an install hook, the code it calls, or a native binary, have an agent or operator assess the change before approving that revision. Keep hooks disabled during that assessment.
 
-The check can run alongside an existing server. It uses disposable state, free loopback ports and a local HTTPS proxy. Its only download is the specific [SQLite 5.1.6 ARM64 binding](https://github.com/TryGhost/node-sqlite3/releases/tag/v5.1.6). The operator verifies its pinned SHA-256 before the builder receives it. The builder gets the committed source and Yarn cache, read access to Node and system tools, and a scratch directory for all writes. The build shell, Yarn and TypeScript inherit the [build profile](build-account.sb) with IP networking denied. Yarn skips dependency install scripts. The gRPC definitions used by Home Server are already checked in.
+Look for `PASS build boundary`, `PASS SQLite`, and the final `PASS` line naming the Git commit and disposable directory. The final line follows the service user's local HTTPS, note, attachment, restart and restore checks. A failed Node preflight that names a Homebrew library is a filesystem access issue. Check directory traversal and library read access for `sn-build` on the paths dyld reports.
 
-The run should produce all three results.
+**Tart verification.** The operator reported a successful replay of [`eaedf45b`](https://github.com/craigbalding/sn-server/commit/eaedf45b38c5177aa46933abb3e7167e14dac6fa) on Apple Silicon macOS 26.6.2 (25G83), Node 24.20.0 and SQLite 3.41.1. The outside read, write and TCP denial checks, build and service tests passed in 21.8 seconds. Owner-only Brotli paths required temporary per-account ACLs. The unattended operator used its existing sudo grant in place of the interactive `sudo -v` step. The ACLs were restored and the temporary builder and run state removed.
 
-1. `PASS build boundary` with the Node version. The build UID could read and write a harmless file before Seatbelt. Under Seatbelt, both operations and a loopback TCP connect must return permission errors.
-2. `PASS SQLite` with the SQLite version after a clean dependency install and Home Server workspace build.
-3. `PASS` with the Git commit after the service user runs the existing note, attachment and backup/restore test under the runtime profile. The service user's private copy takes the compiled output and unpacked dependencies from the builder. Its launcher, policy and package loader come from the reviewed commit. Keep production launchd jobs pointed at a service-owned release.
+### Keep the tested release on the mini
 
-Record the printed commit, macOS build, Node version and results on the review PR. On failure, include the first error and which step reached `PASS`. The test prints its disposable directory for inspection. Revert the test guest snapshot after collecting results.
+After the final `PASS`, paste the disposable directory from that line at the prompt below. This moves the service user's tested `release` out of temporary storage, gives it a fresh private installation directory, and sets `REPO` for the remaining commands. The builder's writable work tree stays in the disposable directory.
+
+```sh
+umask 077
+export SN_NODE_BIN=/opt/homebrew/opt/node@24/bin/node
+RELEASES="$HOME/Library/Application Support/Standard Notes Home Server Releases"
+printf 'Directory from the final PASS line: '
+IFS= read -r BUILD_DIR </dev/tty
+if [ -O "$BUILD_DIR" ] && [ ! -L "$BUILD_DIR" ] &&
+   [ -O "$BUILD_DIR/release" ] && [ ! -L "$BUILD_DIR/release" ] &&
+   [ -x "$BUILD_DIR/release/packages/home-server/deploy/start.sh" ]; then
+  mkdir -p "$RELEASES" &&
+    INSTALL_DIR=$(mktemp -d "$RELEASES/$(git rev-parse --short HEAD).XXXXXXXX") &&
+    mv "$BUILD_DIR/release" "$INSTALL_DIR/server" &&
+    REPO="$INSTALL_DIR/server" &&
+    printf 'Release ready: %s\n' "$REPO"
+else
+  printf 'Check the directory on the final PASS line.\n' >&2
+fi
+```
+
+Continue when `Release ready` shows the new installation path. Use this same Terminal for the following commands.
 
 ## Configure and run
 
@@ -161,7 +154,7 @@ On macOS, the same launcher applies the default-deny Seatbelt profile from Termi
 
 The profile gives Node read access to the application workspaces, Yarn packages, and the Homebrew runtime and libraries. Keep unrelated private files outside those paths. The service can write within its state directory and accept loopback traffic on the selected port. Tailscale Serve runs separately. The file entitlement command uses the same profile with a separate loopback listener on port 13128, outside the default Serve mapping. The listener closes when provisioning finishes.
 
-From the setup Terminal, paste this block while still in the checkout. The launcher enters the private state directory before starting Node, and the probe checks that working directory. It uses disposable state and port 13127, so you can run it alongside the normal service. First it prints the Node version under Seatbelt, without starting Home Server. The permission probe runs only if Node starts successfully.
+From the setup Terminal with `REPO` set to the installed release, paste this block. The launcher enters the private state directory before starting Node, and the probe checks that working directory. It uses disposable state and port 13127, so you can run it alongside the normal service. First it prints the Node version under Seatbelt, without starting Home Server. The permission probe runs only if Node starts successfully.
 
 ```sh
 CHECK_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/sn-seatbelt.XXXXXXXX")"
@@ -205,7 +198,7 @@ log show --last 5m --style compact --predicate 'eventMessage CONTAINS[c] "Sandbo
 
 1. Stop the agent and wait for it to exit before copying SQLite and attachments. The commands below write a dated archive to a private directory under your home folder. Treat the backup as sensitive and store it encrypted.
 2. To restore, stop the agent, move the current state directory aside, create an empty owner-only directory at `STATE`, and extract with `tar -xzf "$BACKUP" -C "$STATE"`. Restore it as the service user. Check ownership and permissions, then start and verify sign-in, a known note and a known attachment.
-3. For an upgrade, stop and back up first. Build the new revision in a separate checkout with the same commands, then update the LaunchAgent launcher path and bootstrap. Keep the prior checkout and pre-upgrade backup. For rollback, stop and restore that paired checkout and backup together. Using the newer database on older code may fail after migrations. Preserve any post-upgrade data separately before restoring an earlier snapshot.
+3. For an upgrade, build the reviewed revision with `sn-build` and keep its tested release in a new private installation directory as above. Stop the agent, back up its state, update the LaunchAgent launcher path to the new release and bootstrap. Keep the prior release and pre-upgrade backup. For rollback, stop and restore that paired release and backup together. Using the newer database on older code may fail after migrations. Preserve any post-upgrade data separately before restoring an earlier snapshot.
 
 Run this block after stopping the server. It prints the archive path and sets `BACKUP` for a restore in the same Terminal session.
 
