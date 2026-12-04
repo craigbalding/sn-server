@@ -30,6 +30,18 @@ Look for `PASS build boundary`, `PASS SQLite`, and the final `PASS` line naming 
 
 **Tart verification.** The operator reported a successful replay of [`eaedf45b`](https://github.com/craigbalding/sn-server/commit/eaedf45b38c5177aa46933abb3e7167e14dac6fa) on Apple Silicon macOS 26.6.2 (25G83), Node 24.20.0 and SQLite 3.41.1. The outside read, write and TCP denial checks, build and service tests passed in 21.8 seconds. Owner-only Brotli paths required temporary per-account ACLs. The unattended operator used its existing sudo grant in place of the interactive `sudo -v` step. The ACLs were restored and the temporary builder and run state removed.
 
+### Review dependency updates on GitHub
+
+Dependabot waits seven days after publication for routine npm version updates. The **Dependency policy** status also checks newly resolved npm versions in `yarn.lock` on manual PRs and upstream updates, including transitive dependencies. GitHub reads both revisions as data. The Mac mini builds the approved revision under `sn-build` with hooks disabled as above.
+
+Open **Details** beside the status to see what triggered review. Same-major updates with old enough, inspectable inputs can pass automatically. Major changes, install hooks, native binaries, changes to their dependencies, and unfamiliar inputs need assessment. A hook can run different code even when its command has the same text. The check conservatively flags changes to the whole package in those cases.
+
+- **Review required.** Have an agent inspect the flagged versions and the changed files. For a native change, record the Apple Silicon test result. To accept the risk, the repository owner comments on that PR with `/dependency-approve`, the full head commit SHA and the findings, separated by spaces. The run summary supplies the prefix and SHA. A new head requires a fresh decision.
+- **Under seven days.** Wait for the date in the summary, then comment `/dependency-recheck` as the owner. An urgent security fix can go early with `/dependency-security`, the full head SHA, a GHSA or CVE ID, and the reason. This assessment must cover any other flagged changes too.
+- **Inspection error.** Fix the inputs or rerun a transient failure. The status covers dependency review. The separate Mac build and service tests must pass before deployment.
+
+In the fork, enable GitHub Actions and Dependabot version updates. After the first run, require the **Dependency policy** status from **GitHub Actions** on `main` in **Settings → Rules → Rulesets** and require a pull request. Without that rule a red status is advisory. For a local review, run `python3 scripts/review-dependencies.py origin/main HEAD` from trusted policy code with PyYAML installed and the refs fetched. Exit codes 0, 2 and 3 mean clear, assessment required and cooldown respectively. Other failures require investigation.
+
 ### Keep the tested release on the mini
 
 After the final `PASS`, paste the disposable directory from that line at the prompt below. This moves the service user's tested `release` out of temporary storage, gives it a fresh private installation directory, and sets `REPO` for the remaining commands. The builder's writable work tree stays in the disposable directory.
