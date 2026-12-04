@@ -175,7 +175,11 @@ def main():
             item = {"uuid": str(uuid.uuid4()), "content_type": "Note", "content": "opaque test payload",
                     "enc_item_key": "opaque test item key", "deleted": False}
 
+            hold = state / ".sn-promotion-pending"
+            hold.touch()
             with launcher(root, state, origin, port):
+                assert api("/v1/users", payload={}, status=503) == b"Promotion pending"
+                hold.unlink()
                 account, headers = call(opener, origin, "/v1/users", payload={
                     "email": email, "password": password, "api": API, "version": "004",
                     "pw_nonce": secrets.token_hex(32),

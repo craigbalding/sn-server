@@ -194,6 +194,10 @@ Verify sign-in, note sync, attachment upload and download through the HTTPS URL.
 log show --last 5m --style compact --predicate 'eventMessage CONTAINS[c] "Sandbox: node"'
 ```
 
+## Automatic updates on the mini
+
+The mini can build and test each new `main` revision and automatically promote a passing release between 03:00 and 04:00 local time. Rehearse on Tart first, then enable the updater once on the mini. [Nightly update setup and test](nightly-updates.md)
+
 ## Backup, restore, upgrade and rollback
 
 1. Stop the agent and wait for it to exit before copying SQLite and attachments. The commands below write a dated archive to a private directory under your home folder. Treat the backup as sensitive and store it encrypted.

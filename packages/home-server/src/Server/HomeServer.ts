@@ -105,6 +105,20 @@ export class HomeServer implements HomeServerInterface {
       const server = new InversifyExpressServer(container)
 
       server.setConfig((app) => {
+        let pending = configuration.promotionPending
+        if (pending) {
+          app.use((req: Request, res: Response, next: NextFunction) => {
+            if (pending && pending()) {
+              if (req.method !== 'GET' || req.path !== '/healthcheck') {
+                res.set('Retry-After', '5').status(503).send('Promotion pending')
+                return
+              }
+            } else {
+              pending = undefined
+            }
+            next()
+          })
+        }
         /* eslint-disable */
         app.use(helmet({
           contentSecurityPolicy: {

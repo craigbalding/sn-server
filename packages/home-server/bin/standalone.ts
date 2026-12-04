@@ -164,10 +164,13 @@ async function start(): Promise<void> {
   mkdirSync(join(stateDirectory, 'database'), { recursive: true, mode: 0o700 })
   mkdirSync(join(stateDirectory, 'uploads'), { recursive: true, mode: 0o700 })
   process.chdir(stateDirectory)
+  const hold = join(stateDirectory, '.sn-promotion-pending')
+  const promotionPending = () => lstatSync(hold, { throwIfNoEntry: false }) !== undefined
 
   await runHomeServer(
     {
       dataDirectoryPath: stateDirectory,
+      promotionPending: promotionPending() ? promotionPending : undefined,
       environment: {
         ...loadSecrets(stateDirectory),
         NODE_ENV: 'production',

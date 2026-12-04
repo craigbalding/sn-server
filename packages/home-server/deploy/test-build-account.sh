@@ -10,9 +10,23 @@ if [ "$uid" -eq 0 ] || [ "$uid" = "$(id -u)" ]; then fail "Use a separate Standa
 case " $(id -Gn "$builder") " in *" admin "*) fail "$builder belongs to admin." ;; esac
 [ "$(/usr/bin/dscl . -read "/Users/$builder" UserShell)" = "UserShell: /usr/bin/false" ] ||
   fail "$builder needs the noninteractive shell in the guide."
-sudo -v
-sudo_list=$(sudo /usr/bin/env LC_ALL=C /usr/bin/sudo -n -l -U "$builder" 2>&1) || :
-case "$sudo_list" in *"User $builder is not allowed to run sudo on "*) ;; *) fail "Cannot confirm $builder has no sudo grants: $sudo_list" ;; esac
+tools=/Library/PrivilegedHelperTools/org.standardnotes.home-server-update
+destination=
+case "$#" in
+  0)
+    sudo -v
+    sudo_list=$(sudo /usr/bin/env LC_ALL=C /usr/bin/sudo -n -l -U "$builder" 2>&1) || :
+    case "$sudo_list" in *"User $builder is not allowed to run sudo on "*) ;; *) fail "Cannot confirm $builder has no sudo grants: $sudo_list" ;; esac
+    repo=$(git rev-parse --show-toplevel)
+    rev=$(git -C "$repo" rev-parse HEAD)
+    ;;
+  4)
+    [ "$1" = --unattended ] || fail "Expected --unattended MIRROR COMMIT DESTINATION"
+    repo=$2 rev=$3 destination=$4
+    [ ! -e "$destination" ] || fail "Release already exists"
+    ;;
+  *) fail "Run without arguments for the interactive build." ;;
+esac
 idle_builder() {
   if /usr/bin/pgrep -u "$uid" >/dev/null; then
     fail "$builder has running processes. Use an idle build account."
@@ -24,39 +38,56 @@ idle_builder
 
 node=/opt/homebrew/opt/node@24/bin/node
 [ -x "$node" ] || fail "Install Homebrew node@24 first."
-# Exercise dyld as the builder before downloading or running any project code.
-(cd / && sudo -u "$builder" /usr/bin/env -i PATH=/usr/bin:/bin "$node" --version) ||
-  fail "Node cannot start as $builder before Seatbelt. Check read and directory traversal permissions on the Homebrew libraries named by dyld."
-repo=$(git rev-parse --show-toplevel)
-rev=$(git -C "$repo" rev-parse HEAD)
+# Exercise dyld as the builder before starting any project code. The unattended worker does this itself.
+if [ -z "$destination" ]; then
+  (cd / && sudo -u "$builder" /usr/bin/env -i PATH=/usr/bin:/bin "$node" --version) ||
+    fail "Node cannot start as $builder before Seatbelt. Check the Homebrew libraries named by dyld."
+fi
 umask 077
 lab=$(mktemp -d /private/tmp/sn-build.XXXXXXXX)
 work=$lab/work
 echo "Disposable test directory: $lab"
 mkdir -m 755 "$work"
-sudo chown "$builder" "$work"
+if [ -n "$destination" ]; then
+  trap 'rm -rf "$lab"' EXIT
+  # Only the builder can traverse this private parent in addition to its owner.
+  chmod +a "user:$builder allow search,readattr" "$lab"
+  chmod +a "user:$builder allow list,search,add_file,add_subdirectory,delete_child,readattr" "$work"
+  # The operator needs to collect output and remove builder-owned scratch.
+  chmod +a "user:$(id -un) allow list,search,delete_child,readattr,directory_inherit" "$work"
+else
+  sudo chown "$builder" "$work"
+fi
 deploy=packages/home-server/deploy
 git -C "$repo" archive -o "$lab/source.tar" "$rev"
 git -C "$repo" show "$rev:$deploy/build-account.sb" > "$lab/build.sb"
 asset=napi-v6-darwin-unknown-arm64
-curl -qfsSL --proto '=https' --proto-redir '=https' -o "$lab/sqlite.tgz" \
+curl -qfsSL --max-time 180 --proto '=https' --proto-redir '=https' -o "$lab/sqlite.tgz" \
   "https://github.com/TryGhost/node-sqlite3/releases/download/v5.1.6/$asset.tar.gz"
 (cd "$lab" && echo '2e6d219ba28115aca02961a4395a958c5bcc870017c955662f8c1ed56817ab05  sqlite.tgz' | shasum -a 256 -c -)
 /usr/bin/tar -xzOf "$lab/sqlite.tgz" "$asset/node_sqlite3.node" > "$lab/sqlite.node"
 printf 'disposable boundary probe\n' > "$lab/outside"
 chmod 644 "$lab/source.tar" "$lab/build.sb" "$lab/sqlite.node"
 chmod 666 "$lab/outside"
-chmod 711 "$lab"
-sudo -u "$builder" /bin/test -r "$lab/outside"
-sudo -u "$builder" /bin/test -w "$lab/outside"
-
+run_builder() {
+  if [ -n "$destination" ]; then
+    sudo -kn -u "$builder" "$tools/worker"
+  else
+    sudo -u "$builder" /usr/bin/env -i HOME="$work/.home" TMPDIR="$work/.tmp" \
+      PATH="/opt/homebrew/opt/node@24/bin:/usr/bin:/bin" CI=1 YARN_ENABLE_NETWORK=0 \
+      /usr/bin/sandbox-exec -D "WORK=$work" -D "SOURCE=$lab/source.tar" -D "SQLITE=$lab/sqlite.node" \
+      -f "$lab/build.sb" /bin/sh -eu -s -- "$lab" "$uid" "$asset"
+  fi
+}
+if [ -z "$destination" ]; then
+  chmod 711 "$lab"
+  sudo -u "$builder" /bin/test -r "$lab/outside"
+  sudo -u "$builder" /bin/test -w "$lab/outside"
+fi
 echo "Commit $rev, macOS $(sw_vers -productVersion) ($(sw_vers -buildVersion)), builder UID $uid"
 (
   cd "$work"
-  sudo -u "$builder" /usr/bin/env -i HOME="$work/.home" TMPDIR="$work/.tmp" \
-    PATH="/opt/homebrew/opt/node@24/bin:/usr/bin:/bin" CI=1 YARN_ENABLE_NETWORK=0 \
-    /usr/bin/sandbox-exec -D "WORK=$work" -D "SOURCE=$lab/source.tar" -D "SQLITE=$lab/sqlite.node" \
-    -f "$lab/build.sb" /bin/sh -eu -s -- "$lab" "$uid" "$asset" <<'BUILD'
+  run_builder <<'BUILD'
 lab=$1 uid=$2 asset=$3
 umask 022
 mkdir "$HOME" "$TMPDIR"
@@ -98,12 +129,21 @@ BUILD
 idle_builder
 # The service user takes only generated directories. All scripts that execute
 # before runtime Seatbelt, the profile, PnP loader and cache come from Git.
-release=$lab/release
+release=${destination:-$lab/release}
 mkdir -m 700 "$release"
 tar -xf "$lab/source.tar" -C "$release"
 cmp "$work/.pnp.cjs" "$release/.pnp.cjs"
 /usr/bin/rsync -r --include='/.yarn/' --include='/.yarn/unplugged/' --include='/.yarn/unplugged/**' \
   --include='/packages/' --include='/packages/*/' --include='/packages/*/dist/' --include='/packages/*/dist/**' \
   --exclude='*' "$work/" "$release/"
+if [ -n "$destination" ]; then
+  for name in test-standalone.py start.sh seatbelt-exec.sh home-server.sb; do
+    cmp "$tools/$name" "$release/$deploy/$name"
+  done
+fi
 PATH="/opt/homebrew/opt/openssl@3/bin:$PATH" SN_NODE_BIN="$node" python3 -I "$release/$deploy/test-standalone.py"
-echo "PASS $rev: isolated build and service-user test. Test files are in $lab"
+if [ -n "$destination" ]; then
+  echo "PASS $rev: tested release is in $release"
+else
+  echo "PASS $rev: isolated build and service-user test. Test files are in $lab"
+fi
