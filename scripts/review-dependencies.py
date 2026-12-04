@@ -72,7 +72,7 @@ def package(oid):
         name, version = manifest["name"], manifest["version"]
         if not NAME.fullmatch(name) or not VERSION.fullmatch(version):
             raise ValueError(f"Unknown package identity in {oid}")
-        signals = sorted(hooks(manifest))
+        signals = [f"{hook} ({command[:200]})" for hook, command in sorted(hooks(manifest).items())]
         if "binary" in manifest or any(is_native(archive, i) for i in archive.infolist()):
             signals.append("native build or binary")
     return name, version, hashlib.sha512(data).hexdigest(), signals
@@ -150,7 +150,8 @@ def inspect(base, head, lookup=published, now=None):
                       "resolutions", "dependenciesMeta", "packageManager", "workspaces")
             if p in changed and any(old.get(k) != new.get(k) for k in fields):
                 relevant = True
-                if "yarn.lock" not in changed or old.get("packageManager") != new.get("packageManager"):
+                if "yarn.lock" not in changed or any(old.get(k) != new.get(k) for k in
+                                                     ("packageManager", "dependenciesMeta", "workspaces")):
                     reasons.add(f"Review dependency settings in {p}")
         elif p.startswith((".yarn/", ".github/workflows/")) or p in {
                 ".yarnrc.yml", ".pnp.loader.mjs", ".github/dependabot.yml", "scripts/review-dependencies.py",
@@ -172,6 +173,7 @@ def inspect(base, head, lookup=published, now=None):
 
     old, old_cache, old_signals, old_sensitive, old_edges = index(base)
     new, new_cache, new_signals, new_sensitive, new_edges = index(head)
+    new_checksums = {e["checksum"].split("/")[-1] for e in new.values() if e.get("checksum")}
     affected = set()
     for loc in sorted(old.keys() | new.keys()):
         if old.get(loc) == new.get(loc):
@@ -209,6 +211,9 @@ def inspect(base, head, lookup=published, now=None):
                 reasons.add(f"Archive changed without a registry version change: {name}@{version}")
             if loc in new and key not in new_cache:
                 reasons.add(f"Missing package archive for {name}@{version}")
+            added = new_cache.get(key, set()) - old_cache.get(key, set())
+            if added - new_checksums:
+                reasons.add(f"Unverified archive checksum for {name}@{version}")
     for edge in old_edges.keys() & new_edges.keys():
         before, after = old_edges[edge], new_edges[edge]
         if before != after:

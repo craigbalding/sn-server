@@ -80,7 +80,7 @@ jobs:
           if jq -e --arg owner "$OWNER" --arg prefix "$prefix" --arg command "$command" '
             any(.[][]; .user.login == $owner and (.body | startswith($prefix)) and
               (.body | ltrimstr($prefix) | if $command == "security" then
-                test("^(GHSA-[A-Za-z0-9-]+|CVE-[0-9]{4}-[0-9]+) [^[:space:]]") else test("[^[:space:]]") end))
+                test("^(GHSA(-[a-zA-Z0-9]{4}){3}|CVE-[0-9]{4}-[0-9]{4,}) [^[:space:]]") else test("[^[:space:]]") end))
           ' <<< "$approvals" >/dev/null; then
             status success 'Operator assessment recorded for this commit'
           else
