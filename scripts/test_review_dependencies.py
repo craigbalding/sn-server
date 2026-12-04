@@ -68,6 +68,23 @@ class DependencyReview(unittest.TestCase):
         reasons, _ = self.screen(self.snapshot(), self.snapshot("2.0.0"))
         self.assertTrue(any("Major" in r for r in reasons))
 
+    def test_unattended_scope(self):
+        before = self.snapshot("1.2.0")
+        for version in ("1.2.1", "1.3.0"):
+            self.assertTrue(policy.version_bump_only(before, self.snapshot(version)))
+        for version in ("1.2.0", "1.1.0", "2.0.0", "1.3.0-beta.1"):
+            self.assertFalse(policy.version_bump_only(before, self.snapshot(version)))
+        after = self.snapshot("1.3.0")
+        self.assertFalse(policy.version_bump_only(before, {**after, "app.js": self.store(b"hello")}))
+        manifest = {"dependencies": {"pkg": "1.2.0"}}
+        before["package.json"] = self.store(json.dumps(manifest).encode())
+        manifest["dependencies"]["pkg"] = "1.3.0"
+        after["package.json"] = self.store(json.dumps(manifest).encode())
+        self.assertTrue(policy.version_bump_only(before, after))
+        for extra in ({"scripts": {"start": "something else"}}, {"dependencies": {"other": "1.3.0"}}):
+            after["package.json"] = self.store(json.dumps({**manifest, **extra}).encode())
+            self.assertFalse(policy.version_bump_only(before, after))
+
     def test_hook_added_removed_and_implementation_changed(self):
         hooks = {"postinstall": "node install.js"}
         hooked = self.snapshot(scripts=hooks)

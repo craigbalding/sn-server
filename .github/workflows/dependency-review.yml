@@ -3,91 +3,64 @@ name: Dependency review
 # Only the trusted base branch runs. The PR head is fetched as Git objects
 # and is never checked out, installed, or executed by this workflow.
 on:
+  schedule:
+    - cron: '23 */6 * * *'
   pull_request_target:
     branches: [main]
     types: [opened, reopened, synchronize, ready_for_review, edited]
   issue_comment:
     types: [created, edited, deleted]
 
-permissions:
-  contents: read
-  pull-requests: read
-  issues: read
-  statuses: write
+permissions: {}
 
 jobs:
-  screen:
+  select:
     if: >-
-      github.event_name == 'pull_request_target' ||
+      github.event_name == 'schedule' || github.event_name == 'pull_request_target' ||
       (github.event.issue.pull_request &&
        github.event.comment.user.login == github.repository_owner &&
        (startsWith(github.event.comment.body, '/dependency-') || github.event.action != 'created'))
-    concurrency:
-      group: dependency-review-${{ github.event.pull_request.number || github.event.issue.number }}
-      cancel-in-progress: true
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    permissions:
+      pull-requests: read
+    outputs:
+      prs: ${{ steps.select.outputs.prs }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Screen PR dependencies
+      - id: select
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number || github.event.issue.number }}
-          OWNER: ${{ github.repository_owner }}
-        shell: bash
+          EVENT_PR: ${{ github.event.pull_request.number || github.event.issue.number }}
         run: |
           set -euo pipefail
-          api="repos/$GITHUB_REPOSITORY"
-          pr=$(gh api "$api/pulls/$PR")
-          if ! jq -e '.state == "open" and .base.ref == "main"' <<< "$pr" >/dev/null; then exit 0; fi
-          head=$(jq -r '.head.sha' <<< "$pr")
-          base=$(jq -r '.base.sha' <<< "$pr")
-          status() {
-            gh api -X POST "$api/statuses/$head" -f context='Dependency policy' -f state="$1" \
-              -f description="$2" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >/dev/null
-          }
-          status pending 'Inspecting dependency inputs'
-          trap 'status error "Inspection did not complete"' ERR
-          git fetch --no-tags origin "refs/pull/$PR/head"
-          test "$(git rev-parse FETCH_HEAD)" = "$head"
-          ancestor=$(git merge-base "$base" "$head")
-          if ! /usr/bin/python3 -c 'import yaml'; then
-            sudo apt-get update -qq
-            sudo apt-get install -y python3-yaml
-          fi
-          result=0
-          /usr/bin/python3 -I scripts/review-dependencies.py "$ancestor" "$head" > "$RUNNER_TEMP/report" || result=$?
-          {
-            echo "## Dependency policy for \`$head\`"
-            echo
-            sed 's/^/    /' "$RUNNER_TEMP/report"
-          } >> "$GITHUB_STEP_SUMMARY"
-          case "$result" in
-            0) status success 'Dependency screen passed'; exit 0 ;;
-            2) command=approve ;;
-            3) command=security ;;
-            *) status error 'Cannot inspect inputs; fix and rerun'; exit 1 ;;
-          esac
-
-          # Only the repository owner's assessment of this PR at this full SHA
-          # counts. The early security exception also requires an advisory ID.
-          approvals=$(gh api --paginate "$api/issues/$PR/comments?per_page=100" --slurp)
-          prefix="/dependency-$command $head "
-          if jq -e --arg owner "$OWNER" --arg prefix "$prefix" --arg command "$command" '
-            any(.[][]; .user.login == $owner and (.body | startswith($prefix)) and
-              (.body | ltrimstr($prefix) | if $command == "security" then
-                test("^(GHSA(-[a-zA-Z0-9]{4}){3}|CVE-[0-9]{4}-[0-9]{4,}) [^[:space:]]") else test("[^[:space:]]") end))
-          ' <<< "$approvals" >/dev/null; then
-            status success 'Operator assessment recorded for this commit'
+          if [[ -n "$EVENT_PR" ]]; then
+            prs=$(jq -cn --argjson pr "$EVENT_PR" '[$pr]')
           else
-            echo "After assessment, the owner can comment with \`$prefix\` followed by $(
-              if [[ "$command" == security ]]; then echo 'an advisory ID and the reason to update early'
-              else echo 'the review findings'; fi
-            )." >> "$GITHUB_STEP_SUMMARY"
-            status failure 'Waiting for operator assessment or cooldown'
-            exit 1
+            # Reconsider cooldowns and pending checks without an operator click.
+            prs=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&per_page=100" |
+              jq -c --arg repo "$GITHUB_REPOSITORY" '[.[][] | select(.user.id == 49699333 and
+                .head.repo.full_name == $repo and (.draft == false) and
+                (.head.ref | startswith("dependabot/npm_and_yarn/"))) | .number]')
           fi
+          echo "prs=$prs" >> "$GITHUB_OUTPUT"
+
+  review:
+    needs: select
+    if: needs.select.outputs.prs != '[]'
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        pr: ${{ fromJSON(needs.select.outputs.prs) }}
+    concurrency:
+      group: dependency-review-${{ matrix.pr }}
+      cancel-in-progress: true
+    permissions:
+      contents: write
+      statuses: write
+      pull-requests: read
+      issues: read
+      checks: read
+    uses: ./.github/workflows/check-dependency-pr.yml
+    with:
+      pr: ${{ matrix.pr }}

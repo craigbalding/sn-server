@@ -25,6 +25,7 @@ BINARY_MAGIC = {b"\x7fELF", b"\0asm", b"\xcf\xfa\xed\xfe", b"\xfe\xed\xfa\xcf",
 MANIFEST = re.compile(r"node_modules/(?:@[^/]+/)?[^/]+/package\.json")
 NAME = re.compile(r"(?:@[a-zA-Z0-9_.-]+/)?[a-zA-Z0-9_.-]+")
 VERSION = re.compile(r"(\d+)\.\d+\.\d+(?:[-+][\w.+-]+)?")
+STABLE = re.compile(r"(\d+)\.(\d+)\.(\d+)")
 REVIEW, COOLDOWN = 2, 3
 
 
@@ -33,9 +34,9 @@ def git(*args):
 
 
 def tree(ref):
-    commit = git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}").decode().strip()
+    tree_id = git("rev-parse", "--verify", "--end-of-options", ref + "^{tree}").decode().strip()
     files = {}
-    for entry in git("ls-tree", "-rz", commit).split(b"\0"):
+    for entry in git("ls-tree", "-rz", tree_id).split(b"\0"):
         if entry:
             header, path = entry.split(b"\t", 1)
             files[path.decode()] = header.split()[2].decode()
@@ -128,6 +129,47 @@ def publish_times(name):
 
 def published(name, version):
     return datetime.fromisoformat(publish_times(name)[version].replace("Z", "+00:00"))
+
+
+def version_bump_only(base, head):
+    """Narrower than a clear security screen: only an actual dependency update."""
+    changed = {p for p in base.keys() | head.keys() if base.get(p) != head.get(p)}
+    if "yarn.lock" not in changed:
+        return False
+    for path in changed - {"yarn.lock", ".pnp.cjs"}:
+        if re.fullmatch(r"\.yarn/cache/[^/]+\.zip", path):
+            continue
+        if not re.fullmatch(r"(?:packages/[^/]+/)?package\.json", path) or path not in base or path not in head:
+            return False
+        before, after = (json.loads(blob(files[path])) for files in (base, head))
+        for field in ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies"):
+            if before.pop(field, {}).keys() != after.pop(field, {}).keys():
+                return False
+        if before != after:
+            return False
+
+    def npm_versions(files):
+        versions = defaultdict(set)
+        for entry in yaml.safe_load(blob(files["yarn.lock"])).values():
+            name, sep, version = entry.get("resolution", "").partition("@npm:")
+            if sep:
+                versions[name].add(version)
+        return versions
+
+    old, new = npm_versions(base), npm_versions(head)
+    bumped = False
+    for name in old.keys() & new.keys():
+        removed = old[name] - new[name]
+        for version in new[name] - old[name]:
+            target = STABLE.fullmatch(version)
+            if not target:
+                return False
+            previous = [STABLE.fullmatch(v) for v in removed or old[name]]
+            target_tuple = tuple(map(int, target.groups()))
+            if not any(m and m[1] == target[1] and tuple(map(int, m.groups())) < target_tuple for m in previous):
+                return False
+            bumped = True
+    return bumped
 
 
 def inspect(base, head, lookup=published, now=None):
@@ -233,10 +275,20 @@ def inspect(base, head, lookup=published, now=None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--version-bump-only", action="store_true", help="check the scope for unattended merge")
     parser.add_argument("base")
     parser.add_argument("head")
     args = parser.parse_args()
-    reasons, young = inspect(tree(args.base), tree(args.head))
+    base, head = tree(args.base), tree(args.head)
+    if args.version_bump_only:
+        raw = git("diff-tree", "-r", "--raw", "--no-renames", "--no-commit-id", "-z", args.base, args.head)
+        for header in raw.split(b"\0")[:-1:2]:
+            before, after = header.lstrip(b":").split()[:2]
+            if (before != after and b"000000" not in (before, after)) or any(
+                    mode not in {b"100644", b"100755", b"000000"} for mode in (before, after)):
+                sys.exit(REVIEW)
+        sys.exit(0 if version_bump_only(base, head) else REVIEW)
+    reasons, young = inspect(base, head)
     for line in sorted(reasons | young):
         print("-", ascii(line))
     print("Within seven-day cooldown" if young else "Operator review required" if reasons else "Dependency screen passed")

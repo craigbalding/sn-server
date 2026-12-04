@@ -1,0 +1,153 @@
+name: Screen one dependency PR
+on:
+  workflow_call:
+    inputs:
+      pr:
+        type: number
+        required: true
+permissions: {}
+
+jobs:
+  screen:
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      statuses: write
+    outputs:
+      routine_head: ${{ steps.screen.outputs.routine_head }}
+      screened_base: ${{ steps.screen.outputs.screened_base }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Screen PR dependencies
+        id: screen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          OWNER: ${{ github.repository_owner }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          pr=$(gh api "$api/pulls/$PR")
+          if ! jq -e '.state == "open" and .base.ref == "main"' <<< "$pr" >/dev/null; then exit 0; fi
+          head=$(jq -r '.head.sha' <<< "$pr")
+          base=$(jq -r '.base.sha' <<< "$pr")
+          status() {
+            gh api -X POST "$api/statuses/$head" -f context='Dependency policy' -f state="$1" \
+              -f description="$2" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >/dev/null
+          }
+          status pending 'Inspecting dependency inputs'
+          trap 'status error "Inspection did not complete"' ERR
+          git fetch --no-tags origin "refs/pull/$PR/head"
+          test "$(git rev-parse FETCH_HEAD)" = "$head"
+          candidate=$head
+          if ! git merge-base --is-ancestor "$base" "$head"; then
+            # Screen what would land on current main, including its dependency graph.
+            if ! candidate=$(git merge-tree --write-tree "$base" "$head"); then
+              status failure 'Cannot construct a clean merge with current main'
+              exit 1
+            fi
+          fi
+          if ! /usr/bin/python3 -c 'import yaml'; then
+            sudo apt-get update -qq
+            sudo apt-get install -y python3-yaml
+          fi
+          result=0
+          /usr/bin/python3 -I scripts/review-dependencies.py "$base" "$candidate" > "$RUNNER_TEMP/report" || result=$?
+          {
+            echo "## Dependency policy for \`$head\`"
+            echo
+            sed 's/^/    /' "$RUNNER_TEMP/report"
+          } >> "$GITHUB_STEP_SUMMARY"
+          case "$result" in
+            0)
+              status success 'Dependency screen passed'
+              if [[ "$base" == "$GITHUB_SHA" ]] && jq -e --arg repo "$GITHUB_REPOSITORY" '
+                .user.id == 49699333 and .head.repo.full_name == $repo and (.draft == false) and
+                (.head.ref | startswith("dependabot/npm_and_yarn/"))
+              ' <<< "$pr" >/dev/null &&
+                /usr/bin/python3 -I scripts/review-dependencies.py --version-bump-only "$base" "$candidate"; then
+                echo "routine_head=$head" >> "$GITHUB_OUTPUT"
+                echo "screened_base=$base" >> "$GITHUB_OUTPUT"
+              fi
+              exit 0 ;;
+            2) command=approve ;;
+            3) command=security ;;
+            *) status error 'Cannot inspect inputs; fix and rerun'; exit 1 ;;
+          esac
+
+          # Only the repository owner's assessment of this PR at this full SHA
+          # counts. The early security exception also requires an advisory ID.
+          approvals=$(gh api --paginate "$api/issues/$PR/comments?per_page=100" --slurp)
+          prefix="/dependency-$command $head "
+          if jq -e --arg owner "$OWNER" --arg prefix "$prefix" --arg command "$command" '
+            any(.[][]; .user.login == $owner and (.body | startswith($prefix)) and
+              (.body | ltrimstr($prefix) | if $command == "security" then
+                test("^(GHSA(-[a-zA-Z0-9]{4}){3}|CVE-[0-9]{4}-[0-9]{4,}) [^[:space:]]") else test("[^[:space:]]") end))
+          ' <<< "$approvals" >/dev/null; then
+            status success 'Operator assessment recorded for this commit'
+          else
+            echo "After assessment, the owner can comment with \`$prefix\` followed by $(
+              if [[ "$command" == security ]]; then echo 'an advisory ID and the reason to update early'
+              else echo 'the review findings'; fi
+            )." >> "$GITHUB_STEP_SUMMARY"
+            status failure 'Waiting for operator assessment or cooldown'
+            exit 1
+          fi
+
+  merge:
+    name: Merge routine update
+    needs: screen
+    if: needs.screen.outputs.routine_head != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: read
+      statuses: read
+      checks: read
+    steps:
+      # No checkout or execution of PR files in this job.
+      - name: Merge the screened commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          HEAD_SHA: ${{ needs.screen.outputs.routine_head }}
+          BASE_SHA: ${{ needs.screen.outputs.screened_base }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          pr=$(gh api "$api/pulls/$PR")
+          if ! jq -e --arg head "$HEAD_SHA" --arg base "$BASE_SHA" --arg repo "$GITHUB_REPOSITORY" '
+            .state == "open" and (.draft == false) and .base.ref == "main" and .base.sha == $base and
+            .head.sha == $head and .head.repo.full_name == $repo and .user.id == 49699333 and
+            (.head.ref | startswith("dependabot/npm_and_yarn/")) and .mergeable_state == "clean"
+          ' <<< "$pr" >/dev/null; then
+            echo "PR changed or GitHub is not ready to merge it."
+            exit 0
+          fi
+          commits=$(gh api --paginate --slurp "$api/pulls/$PR/commits?per_page=100")
+          if ! jq -e --arg head "$HEAD_SHA" --argjson count "$(jq .commits <<< "$pr")" '
+            add | length == $count and last.sha == $head and
+              all(.[]; .author.id == 49699333 and .committer.login == "web-flow" and .commit.verification.verified)
+          ' <<< "$commits" >/dev/null; then
+            echo "Only verified commits from Dependabot qualify."
+            exit 0
+          fi
+          statuses=$(gh api "$api/commits/$HEAD_SHA/status")
+          checks=$(gh api --paginate --slurp "$api/commits/$HEAD_SHA/check-runs?filter=latest&per_page=100")
+          if ! jq -e '.state == "success"' <<< "$statuses" >/dev/null ||
+             ! jq -e 'all(.[].check_runs[]; .status == "completed" and
+               (.conclusion == "success" or .conclusion == "skipped" or .conclusion == "neutral"))' <<< "$checks" >/dev/null; then
+            echo "Waiting for commit statuses and check runs to pass."
+            exit 0
+          fi
+          response=$(gh api -X PUT "$api/pulls/$PR/merge" -f sha="$HEAD_SHA" -f merge_method=merge)
+          jq -e '.merged == true' <<< "$response"
