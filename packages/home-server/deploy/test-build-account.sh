@@ -24,6 +24,9 @@ idle_builder
 
 node=/opt/homebrew/opt/node@24/bin/node
 [ -x "$node" ] || fail "Install Homebrew node@24 first."
+# Exercise dyld as the builder before downloading or running any project code.
+(cd / && sudo -u "$builder" /usr/bin/env -i PATH=/usr/bin:/bin "$node" --version) ||
+  fail "Node cannot start as $builder before Seatbelt. Check read and directory traversal permissions on the Homebrew libraries named by dyld."
 repo=$(git rev-parse --show-toplevel)
 rev=$(git -C "$repo" rev-parse HEAD)
 umask 077
@@ -75,10 +78,13 @@ PROBE
 tar -xf "$lab/source.tar"
 yarn() { node .yarn/releases/yarn-4.0.2.cjs "$@"; }
 yarn install --immutable --mode=skip-build
-set -- .yarn/unplugged/sqlite3-npm-5.1.6-*/node_modules/sqlite3
-[ "$#" = 1 ] && [ -d "$1" ] || exit 1
-mkdir -p "$1/lib/binding/$asset"
-cp "$lab/sqlite.node" "$1/lib/binding/$asset/node_sqlite3.node"
+for sqlite in .yarn/unplugged/*/node_modules/sqlite3; do
+  [ -f "$sqlite/package.json" ] || { echo "Yarn did not unpack sqlite3." >&2; exit 1; }
+  version=$(node -p 'require(process.argv[1]).version' "$PWD/$sqlite/package.json")
+  [ "$version" = 5.1.6 ] || { echo "The staged binding is for sqlite3 5.1.6. Found $version." >&2; exit 1; }
+  mkdir -p "$sqlite/lib/binding/$asset"
+  cp "$lab/sqlite.node" "$sqlite/lib/binding/$asset/node_sqlite3.node"
+done
 yarn workspaces foreach -Rpt --from @standardnotes/home-server run build
 yarn workspace @standardnotes/auth-server node -e '
   const db = new (require("sqlite3").Database)(":memory:")

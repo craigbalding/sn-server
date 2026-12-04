@@ -34,7 +34,7 @@ The version check should print `v24.x` and `arm64`. If native installation falls
 
 ### Build with a separate macOS account
 
-**Apple Silicon verification pending.** Run this check on a disposable Tart guest first. A clean Linux build on Node 24.22.3 passed with Yarn networking and install scripts disabled. The copied build passed the note, attachment, restart and restore test with the Linux SQLite binding. Earlier Tart results cover the service user's runtime profile. The check below exercises the separate macOS build account, its profile, and the handoff to the service user.
+**Tart results.** On Apple Silicon, the build account at `9f947b2` passed the outside read, write and TCP denial probes. With local corrections for Homebrew library access, Yarn's virtual SQLite directory and the port-collision fixture, the build loaded SQLite 3.41.1 and the service user passed local HTTPS, note sync, attachment integrity, restart and restore. A clean Tart run of the corrected script is pending before Mac mini deployment.
 
 Use the [SafeYOLO account setup](https://github.com/craigbalding/safeyolo/blob/a6f4ed99953e71ffbe403ab7b8106713f49a4859/contrib/macos-seatbelt-agent/README.md) as a reference. Its SSH launcher attaches Seatbelt before the agent shell starts. Here the operator starts a single build locally. Use a fresh Standard account called `sn-build` with no sudo grants, credentials, login sessions, or scheduled jobs. The build needs neither Remote Login nor Tailscale. The [SafeYOLO validation record](https://github.com/craigbalding/safeyolo/blob/a6f4ed99953e71ffbe403ab7b8106713f49a4859/contrib/macos-seatbelt-agent/VALIDATION.md) describes additional grants on the physical Mac for VM workloads. Keep the existing `sy-agent` setup separate.
 
@@ -49,6 +49,8 @@ With Homebrew `node@24`, Python 3 and the Command Line Tools installed, open Ter
 ```sh
 cd "$(git rev-parse --show-toplevel)" && ./packages/home-server/deploy/test-build-account.sh
 ```
+
+The first Node check runs `node --version` as `sn-build` with a clean environment before applying Seatbelt. If dyld reports an inaccessible Homebrew library, check that the build account can traverse the path and read the named library. On Tart, owner-only permissions on Brotli prevented the unsandboxed Node binary from starting.
 
 The check can run alongside an existing server. It uses disposable state, free loopback ports and a local HTTPS proxy. Its only download is the specific [SQLite 5.1.6 ARM64 binding](https://github.com/TryGhost/node-sqlite3/releases/tag/v5.1.6). The operator verifies its pinned SHA-256 before the builder receives it. The builder gets the committed source and Yarn cache, read access to Node and system tools, and a scratch directory for all writes. The build shell, Yarn and TypeScript inherit the [build profile](build-account.sb) with IP networking denied. Yarn skips dependency install scripts. The gRPC definitions used by Home Server are already checked in.
 
