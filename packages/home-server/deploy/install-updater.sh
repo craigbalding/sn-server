@@ -10,7 +10,8 @@ fail() { echo "$*" >&2; exit 1; }
 mode=${1:-enable}
 case "$mode" in enable|--helpers-only) ;; *) fail "Use no arguments or --helpers-only for Tart." ;; esac
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
-tools=/Library/PrivilegedHelperTools/org.standardnotes.home-server-update
+helper_parent=/Library/PrivilegedHelperTools
+tools="$helper_parent/org.standardnotes.home-server-update"
 root="$HOME/Library/Application Support/Standard Notes Home Server Updates"
 domain="gui/$(id -u)"
 label=org.standardnotes.home-server-update
@@ -32,6 +33,16 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 printf '%s ALL=(sn-build) TIMEOUT=30m NOPASSWD: NOSETENV: %s/worker ""\n' "$operator" "$tools" > "$tmp/rule"
 sudo /usr/sbin/visudo -cf "$tmp/rule"
+# With umask 077, install -d can create an implicit parent with mode 0700.
+[ ! -L "$helper_parent" ] || fail "Expected a directory at $helper_parent, found a symlink."
+if [ ! -e "$helper_parent" ]; then
+  sudo install -d -o root -g wheel -m 755 "$helper_parent"
+fi
+if [ ! -d "$helper_parent" ] || [ "$(stat -f %u "$helper_parent")" != 0 ]; then
+  fail "Expected a root-owned directory at $helper_parent."
+fi
+[ -x "$helper_parent" ] || fail "$operator needs search access to $helper_parent."
+sudo -u sn-build /bin/test -x "$helper_parent" || fail "sn-build needs search access to $helper_parent."
 sudo install -d -o root -g wheel -m 755 "$tools"
 for name in test-build-account.sh test-standalone.py start.sh seatbelt-exec.sh home-server.sb \
             build-account.sb worker nightly-update.py install-updater.sh; do

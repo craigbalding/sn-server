@@ -1,10 +1,11 @@
-"""Portable interruption tests, or --tart for a disposable launchd promotion rehearsal."""
+"""Portable update tests and a disposable launchd rehearsal on Tart."""
 from contextlib import ExitStack
 import importlib.util
 import os
 from pathlib import Path
 import plistlib
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -131,11 +132,20 @@ def scheduler(root):
         print("PASS polling, changed main, eligible promotion, already live and rejected revision")
 
 
-def tart(lab):
+def tart(lab, fresh_install=False):
     if sys.platform != "darwin" or os.getuid() == 0:
         sys.exit("Run as the service user on the disposable Apple Silicon Tart VM.")
     repo = subprocess.check_output(["git", "-C", here, "rev-parse", "--show-toplevel"], text=True).strip()
     rev = subprocess.check_output(["git", "-C", repo, "rev-parse", "HEAD"], text=True).strip()
+    if fresh_install:
+        parent = update.TOOLS.parent
+        if os.path.lexists(parent):
+            sys.exit(f"Fresh-install test needs a disposable guest snapshot where {parent} is absent.")
+        subprocess.run([here / "install-updater.sh", "--helpers-only"], check=True)
+        info = parent.lstat()
+        assert stat.S_ISDIR(info.st_mode) and stat.S_IMODE(info.st_mode) == 0o755
+        assert info.st_uid == 0 and info.st_gid == 0
+        print("PASS fresh helper parent (root:wheel 0755)", flush=True)
     candidate = update.stage(lab, repo, rev)
     baseline = lab / "baseline"
     baseline.symlink_to(lab / "releases" / rev)
@@ -190,5 +200,5 @@ if __name__ == "__main__":
         lab = Path(directory).resolve()
         portable(lab / "portable")
         scheduler(lab / "scheduler")
-        if sys.argv[1:] == ["--tart"]:
-            tart(lab)
+        if sys.argv[1:] in (["--tart"], ["--tart-fresh"]):
+            tart(lab, fresh_install=sys.argv[1] == "--tart-fresh")

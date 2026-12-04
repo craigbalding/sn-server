@@ -16,6 +16,15 @@ The window follows the mini's own clock. A missed window defers promotion until 
 
 Use a disposable Apple Silicon guest with the build account and Homebrew prerequisites from the [macOS guide](README.md#build-with-a-separate-macos-account). Run these commands as the operator in a checkout of the review branch. The guest needs a logged-in GUI domain for launchd. Use a disposable guest or a snapshot you can revert because the helper installation creates a persistent local sudoers rule.
 
+For the fresh-install regression, start from a guest snapshot where `/Library/PrivilegedHelperTools` is absent. This command installs the helpers, checks that the new parent is owned by `root:wheel` with mode `0755`, then runs the full rehearsal under the two accounts. Look for `PASS fresh helper parent` and the final `PASS` with the commit ID.
+
+```sh
+cd "$(git rev-parse --show-toplevel)" &&
+  PATH="/opt/homebrew/opt/openssl@3/bin:$PATH" /usr/bin/python3 -I -B packages/home-server/deploy/test-nightly.py --tart-fresh
+```
+
+For a guest with an existing helper parent, use the following block. The installer checks that the service user and `sn-build` can traverse the directory and preserves its permissions and ACLs.
+
 ```sh
 cd "$(git rev-parse --show-toplevel)" &&
   ./packages/home-server/deploy/install-updater.sh --helpers-only &&
@@ -23,6 +32,8 @@ cd "$(git rev-parse --show-toplevel)" &&
 ```
 
 Record the printed commit and final `PASS`. The rehearsal uses the exact checkout, the passwordless worker, the full sandboxed build and the service smoke test. It exercises a closed window, a failed trial and a successful promotion using a temporary LaunchAgent, private state and locally trusted HTTPS proxy. Its clock overrides apply only inside that test process. The production updater always reads the actual local clock and public `main`. On the mini, the live health checks use the real Serve HTTPS URL with certificate verification.
+
+On Tart, `9d5fc47b` passed the ARM64 build, service smoke test and real launchd trial, rollback and promotion over trusted local HTTPS. With the updater's sudoers rule withheld, the worker required a password. That rehearsal needed temporary search ACLs because the installer created the shared helper parent with mode `0700`. The tester removed the ACLs and verified cleanup. The fresh-install command above exercises the fix.
 
 ## Enable once on the mini
 
