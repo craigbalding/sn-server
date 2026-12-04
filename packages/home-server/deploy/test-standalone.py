@@ -141,6 +141,7 @@ def main():
         root = Path(tmp)
         port = free_port()
         state = root / "state"
+        state.mkdir(mode=0o700)
         with tls_proxy(root, port) as (origin, opener):
             def api(path, **kwargs):
                 return call(opener, origin, path, **kwargs)[0]

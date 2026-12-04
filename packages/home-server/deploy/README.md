@@ -4,6 +4,8 @@ Home Server runs as your macOS user with SQLite, local attachments and in-memory
 
 ## Build from source
 
+The commands in this section execute build tools as your current user. To test a dedicated account that applies Seatbelt before Yarn starts, see [Build with a separate macOS account](#build-with-a-separate-macos-account).
+
 This deployment was developed against upstream revision `b6029d5fd8c7835cfb41edb1d17392b12c500cf0`. Use a checkout of this patch and record `git rev-parse HEAD` for each installed release. The lockfile resolves internal packages from the workspace, including `@standardnotes/domain-events-infra`.
 
 Install native ARM64 Node 24 LTS and the Xcode Command Line Tools. For example, with Apple Silicon Homebrew use `brew install node@24` and `xcode-select --install` if the tools are missing. The upstream `.nvmrc` and workspace engine ranges describe Node 20-era CI. Node 24.22.3 was verified on Linux with the pinned Yarn 4.0.2 and SQLite 5.1.6 N-API binding. Yarn 4 can run this source build with the existing engine metadata. The published SQLite 5.1.6 and gRPC 1.12.4 ARM64 macOS artifacts are available. Run the native SQLite check below on the Mac before enabling the service.
@@ -29,6 +31,34 @@ yarn workspace @standardnotes/auth-server node -e '
 ```
 
 The version check should print `v24.x` and `arm64`. If native installation falls back to a source build, provide the Command Line Tools and Python 3 for node-gyp. If the checkout previously installed dependencies under Rosetta, use a fresh ARM64 checkout or run `yarn rebuild sqlite3 microtime` with the native runtime.
+
+### Build with a separate macOS account
+
+**Apple Silicon verification pending.** Run this check on a disposable Tart guest first. A clean Linux build on Node 24.22.3 passed with Yarn networking and install scripts disabled. The copied build passed the note, attachment, restart and restore test with the Linux SQLite binding. Earlier Tart results cover the service user's runtime profile. The check below exercises the separate macOS build account, its profile, and the handoff to the service user.
+
+Use the [SafeYOLO account setup](https://github.com/craigbalding/safeyolo/blob/a6f4ed99953e71ffbe403ab7b8106713f49a4859/contrib/macos-seatbelt-agent/README.md) as a reference. Its SSH launcher attaches Seatbelt before the agent shell starts. Here the operator starts a single build locally. Use a fresh Standard account called `sn-build` with no sudo grants, credentials, login sessions, or scheduled jobs. The build needs neither Remote Login nor Tailscale. The [SafeYOLO validation record](https://github.com/craigbalding/safeyolo/blob/a6f4ed99953e71ffbe403ab7b8106713f49a4859/contrib/macos-seatbelt-agent/VALIDATION.md) describes additional grants on the physical Mac for VM workloads. Keep the existing `sy-agent` setup separate.
+
+From your administrator terminal on the guest, create the account once. The command prompts for a new password. Keep it with the operator. If the short name already exists, verify it is the dedicated build account before using it.
+
+```sh
+sudo sysadminctl -addUser sn-build -fullName "Standard Notes Build" -shell /usr/bin/false -password -
+```
+
+With Homebrew `node@24`, Python 3 and the Command Line Tools installed, open Terminal in the checkout of the revision to test. Run this command as your ordinary administrator user.
+
+```sh
+cd "$(git rev-parse --show-toplevel)" && ./packages/home-server/deploy/test-build-account.sh
+```
+
+The check can run alongside an existing server. It uses disposable state, free loopback ports and a local HTTPS proxy. Its only download is the specific [SQLite 5.1.6 ARM64 binding](https://github.com/TryGhost/node-sqlite3/releases/tag/v5.1.6). The operator verifies its pinned SHA-256 before the builder receives it. The builder gets the committed source and Yarn cache, read access to Node and system tools, and a scratch directory for all writes. The build shell, Yarn and TypeScript inherit the [build profile](build-account.sb) with IP networking denied. Yarn skips dependency install scripts. The gRPC definitions used by Home Server are already checked in.
+
+The run should produce all three results.
+
+1. `PASS build boundary` with the Node version. The build UID could read and write a harmless file before Seatbelt. Under Seatbelt, both operations and a loopback TCP connect must return permission errors.
+2. `PASS SQLite` with the SQLite version after a clean dependency install and Home Server workspace build.
+3. `PASS` with the Git commit after the service user runs the existing note, attachment and backup/restore test under the runtime profile. The service user's private copy takes the compiled output and unpacked dependencies from the builder. Its launcher, policy and package loader come from the reviewed commit. Keep production launchd jobs pointed at a service-owned release.
+
+Record the printed commit, macOS build, Node version and results on the review PR. On failure, include the first error and which step reached `PASS`. The test prints its disposable directory for inspection. Revert the test guest snapshot after collecting results.
 
 ## Configure and run
 
