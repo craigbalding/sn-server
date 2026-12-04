@@ -9,6 +9,8 @@ updates:
     directory: "/"
     schedule:
       interval: "daily"
+    cooldown:
+      default-days: 7
     allow:
       - dependency-type: "direct"
 
@@ -16,6 +18,8 @@ updates:
     directory: "/packages/analytics"
     schedule:
       interval: "daily"
+    cooldown:
+      default-days: 7
     allow:
       - dependency-type: "direct"
 
@@ -23,6 +27,8 @@ updates:
     directory: "/packages/api-gateway"
     schedule:
       interval: "daily"
+    cooldown:
+      default-days: 7
     allow:
       - dependency-type: "direct"
 
@@ -30,6 +36,8 @@ updates:
     directory: "/packages/auth"
     schedule:
       interval: "daily"
+    cooldown:
+      default-days: 7
     allow:
       - dependency-type: "direct"
 
@@ -37,6 +45,8 @@ updates:
     directory: "/packages/common"
     schedule:
       interval: "daily"
+    cooldown:
+      default-days: 7
     allow:
       - dependency-type: "direct"
 
@@ -44,6 +54,8 @@ updates:
     directory: "/packages/domain-core"
     schedule:
       interval: "daily"
+    cooldown:
+      default-days: 7
     allow:
       - dependency-type: "direct"
 
@@ -51,6 +63,8 @@ updates:
     directory: "/packages/domain-events"
     schedule:
       interval: "daily"
+    cooldown:
+      default-days: 7
     allow:
       - dependency-type: "direct"
 
@@ -58,6 +72,8 @@ updates:
     directory: "/packages/domain-events-infra"
     schedule:
       interval: "daily"
+    cooldown:
+      default-days: 7
     allow:
       - dependency-type: "direct"
 
@@ -65,6 +81,8 @@ updates:
     directory: "/packages/files"
     schedule:
       interval: "daily"
+    cooldown:
+      default-days: 7
     allow:
       - dependency-type: "direct"
 
@@ -72,6 +90,8 @@ updates:
     directory: "/packages/home-server"
     schedule:
       interval: "daily"
+    cooldown:
+      default-days: 7
     allow:
       - dependency-type: "direct"
 
@@ -79,6 +99,8 @@ updates:
     directory: "/packages/predicates"
     schedule:
       interval: "daily"
+    cooldown:
+      default-days: 7
     allow:
       - dependency-type: "direct"
 
@@ -86,6 +108,8 @@ updates:
     directory: "/packages/revisions"
     schedule:
       interval: "daily"
+    cooldown:
+      default-days: 7
     allow:
       - dependency-type: "direct"
 
@@ -93,6 +117,8 @@ updates:
     directory: "/packages/scheduler"
     schedule:
       interval: "daily"
+    cooldown:
+      default-days: 7
     allow:
       - dependency-type: "direct"
 
@@ -100,6 +126,8 @@ updates:
     directory: "/packages/security"
     schedule:
       interval: "daily"
+    cooldown:
+      default-days: 7
     allow:
       - dependency-type: "direct"
 
@@ -107,6 +135,8 @@ updates:
     directory: "/packages/settings"
     schedule:
       interval: "daily"
+    cooldown:
+      default-days: 7
     allow:
       - dependency-type: "direct"
 
@@ -114,6 +144,8 @@ updates:
     directory: "/packages/sncrypto-node"
     schedule:
       interval: "daily"
+    cooldown:
+      default-days: 7
     allow:
       - dependency-type: "direct"
 
@@ -121,6 +153,8 @@ updates:
     directory: "/packages/syncing-server"
     schedule:
       interval: "daily"
+    cooldown:
+      default-days: 7
     allow:
       - dependency-type: "direct"
 
@@ -128,6 +162,8 @@ updates:
     directory: "/packages/time"
     schedule:
       interval: "daily"
+    cooldown:
+      default-days: 7
     allow:
       - dependency-type: "direct"
 
@@ -135,6 +171,8 @@ updates:
     directory: "/packages/websockets"
     schedule:
       interval: "daily"
+    cooldown:
+      default-days: 7
     allow:
       - dependency-type: "direct"
 

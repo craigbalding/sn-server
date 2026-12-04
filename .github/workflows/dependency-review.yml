@@ -1,0 +1,66 @@
+name: Dependency review
+
+# Only the trusted base branch runs. The PR head is fetched as Git objects
+# and is never checked out, installed, or executed by this workflow.
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review, edited]
+  issue_comment:
+    types: [created, edited, deleted]
+
+permissions: {}
+
+jobs:
+  select:
+    if: >-
+      github.event_name == 'schedule' || github.event_name == 'pull_request_target' ||
+      (github.event.issue.pull_request &&
+       github.event.comment.user.login == github.repository_owner &&
+       (startsWith(github.event.comment.body, '/dependency-') || github.event.action != 'created'))
+    runs-on: ubuntu-24.04
+    permissions:
+      pull-requests: read
+    outputs:
+      prs: ${{ steps.select.outputs.prs }}
+    steps:
+      - id: select
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_PR: ${{ github.event.pull_request.number || github.event.issue.number }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$EVENT_PR" ]]; then
+            prs=$(jq -cn --argjson pr "$EVENT_PR" '[$pr]')
+          else
+            # Reconsider cooldowns and pending checks without an operator click.
+            prs=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&per_page=100" |
+              jq -c --arg repo "$GITHUB_REPOSITORY" '[.[][] | select(.user.id == 49699333 and
+                .head.repo.full_name == $repo and (.draft == false) and
+                (.head.ref | startswith("dependabot/npm_and_yarn/"))) | .number]')
+          fi
+          echo "prs=$prs" >> "$GITHUB_OUTPUT"
+
+  review:
+    needs: select
+    if: needs.select.outputs.prs != '[]'
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        pr: ${{ fromJSON(needs.select.outputs.prs) }}
+    concurrency:
+      group: dependency-review-${{ matrix.pr }}
+      cancel-in-progress: true
+    permissions:
+      contents: write
+      statuses: write
+      pull-requests: read
+      issues: read
+      checks: read
+    uses: ./.github/workflows/check-dependency-pr.yml
+    with:
+      pr: ${{ matrix.pr }}

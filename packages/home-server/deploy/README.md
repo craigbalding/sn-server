@@ -30,6 +30,18 @@ Look for `PASS build boundary`, `PASS SQLite`, and the final `PASS` line naming 
 
 **Tart verification.** The operator reported a successful replay of [`eaedf45b`](https://github.com/craigbalding/sn-server/commit/eaedf45b38c5177aa46933abb3e7167e14dac6fa) on Apple Silicon macOS 26.6.2 (25G83), Node 24.20.0 and SQLite 3.41.1. The outside read, write and TCP denial checks, build and service tests passed in 21.8 seconds. Owner-only Brotli paths required temporary per-account ACLs. The unattended operator used its existing sudo grant in place of the interactive `sudo -v` step. The ACLs were restored and the temporary builder and run state removed.
 
+### Review dependency updates on GitHub
+
+**Routine Dependabot npm patch and minor updates merge automatically.** Once the new versions are at least seven days old, the dependency screen is clear and GitHub's checks and branch rules permit merging, there is nothing for you to approve or click. Only verified Dependabot commits in a dependency-only PR to `main` qualify. The workflow merges the exact commit it screened. Open bot PRs are reconsidered every six hours, including after a cooldown or a pending check.
+
+The **Dependency policy** status also screens manual PRs and upstream updates, including transitive dependencies. Those PRs keep their usual merge process. Open **Details** beside the status to see what triggered review. Major changes, install hooks, native binaries, changes to their dependencies, and unfamiliar inputs need assessment. An agent can investigate. The owner makes the exception decision. Merging updates GitHub. Building and deploying the release on the mini is a separate operator action.
+
+- **Review required.** Have an agent inspect the flagged versions and the changed files. For a native change, record the Apple Silicon test result. To accept the risk, the repository owner comments on that PR with `/dependency-approve`, the full head commit SHA and the findings, separated by spaces. The run summary supplies the prefix and SHA. A new head requires a fresh decision.
+- **Under seven days.** A routine bot PR waits and retries automatically. To recheck any PR sooner, comment `/dependency-recheck` as the owner. An urgent security fix can go early with `/dependency-security`, the full head SHA, a GHSA or CVE ID, and the reason. This assessment must cover any other flagged changes too.
+- **Inspection error.** Fix the inputs or rerun a transient failure. The status covers dependency review. The separate Mac build and service tests must pass before deployment.
+
+In the fork, enable GitHub Actions and Dependabot version updates. After the first run, require the **Dependency policy** status from **GitHub Actions** on `main` in **Settings → Rules → Rulesets** and require a pull request. A rule requiring a human approval on every PR would also apply to routine updates. The workflow uses GitHub's merge API with a pinned head SHA and respects repository protections. Without the status rule, a human can merge despite a red status. For a local review, run `python3 scripts/review-dependencies.py origin/main HEAD` from trusted policy code with PyYAML installed and the refs fetched. Exit codes 0, 2 and 3 mean clear, assessment required and cooldown respectively. Other failures require investigation.
+
 ### Keep the tested release on the mini
 
 After the final `PASS`, paste the disposable directory from that line at the prompt below. This moves the service user's tested `release` out of temporary storage, gives it a fresh private installation directory, and sets `REPO` for the remaining commands. The builder's writable work tree stays in the disposable directory.
