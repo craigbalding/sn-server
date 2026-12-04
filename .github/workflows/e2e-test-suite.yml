@@ -26,6 +26,7 @@ on:
 
 jobs:
   e2e:
+    if: github.repository != 'craigbalding/sn-server' || github.event_name == 'workflow_dispatch'
     name: E2E
     uses: standardnotes/server/.github/workflows/common-e2e.yml@main
     with:
