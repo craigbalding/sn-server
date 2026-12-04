@@ -177,9 +177,14 @@ def recover(root):
     else:
         if phase in ("trial", "rollback"):
             # A candidate may have migrated SQLite. Restore the stopped snapshot once.
-            record(tx, "rollback")
             backup = tx / "snapshot"
-            if backup.exists():
+            if not backup.is_dir():
+                # Only a previously completed restore may have consumed the snapshot.
+                restored = phase == "rollback" and (tx / "failed-state").is_dir() and service.state.is_dir()
+                if not restored:
+                    raise RuntimeError(f"Recovery snapshot missing at {backup}. Inspect the stopped-state backup.")
+            record(tx, "rollback")
+            if backup.is_dir():
                 service.stop()
                 PLIST.unlink(missing_ok=True)
                 sync_dir(PLIST.parent)
