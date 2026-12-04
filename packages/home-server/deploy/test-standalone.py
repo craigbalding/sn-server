@@ -141,6 +141,7 @@ def main():
         root = Path(tmp)
         port = free_port()
         state = root / "state"
+        state.mkdir(mode=0o700)
         with tls_proxy(root, port) as (origin, opener):
             def api(path, **kwargs):
                 return call(opener, origin, path, **kwargs)[0]
@@ -187,10 +188,12 @@ def main():
                 assert any("Secure" in cookie for cookie in headers.get_all("Set-Cookie"))
                 sync(access_token, [item])
 
+                collision_state = root / "collision"
+                collision_state.mkdir(mode=0o700)
                 collision = subprocess.run(
-                    [LAUNCHER, root / "collision", origin, str(port)], capture_output=True, timeout=20,
+                    [LAUNCHER, collision_state, origin, str(port)], capture_output=True, timeout=20,
                 )
-                assert collision.returncode == 1 and b"EADDRINUSE" in collision.stderr
+                assert collision.returncode == 1 and b"EADDRINUSE" in collision.stderr, collision.stderr.decode()
 
             secret_file = state / "secrets.json"
             original_secrets = secret_file.read_bytes()

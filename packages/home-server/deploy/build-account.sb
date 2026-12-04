@@ -1,0 +1,27 @@
+(version 1)
+(deny default)
+
+;; The operator stages two inputs. The build shell and all its children inherit
+;; this profile. HOME, TMPDIR, caches and compiler output all live under WORK.
+(define work (param "WORK"))
+(allow file-read-metadata)
+(allow file-read* file-map-executable
+  (subpath "/System") (subpath "/usr") (subpath "/bin")
+  (subpath "/opt/homebrew/Cellar") (subpath "/opt/homebrew/opt")
+  (subpath "/opt/homebrew/lib"))
+(allow file-read*
+  (literal "/") (literal (param "SOURCE")) (literal (param "SQLITE"))
+  (literal "/opt/homebrew/etc/openssl@3/openssl.cnf")
+  (literal "/opt/homebrew/etc/openssl＠3/openssl.cnf")
+  (subpath "/private/var/db/dyld") (subpath "/private/var/db/timezone")
+  (literal "/private/etc/localtime")
+  (literal "/dev/urandom") (literal "/dev/random") (literal "/dev/zero")
+  (subpath "/dev/fd"))
+(allow file-read* file-write* (literal "/dev/null"))
+(allow file-read* file-write* file-map-executable (subpath work))
+(allow process-fork)
+(allow process-exec (subpath "/bin") (subpath "/usr/bin")
+  (subpath "/opt/homebrew/Cellar") (subpath work))
+(allow process-info* signal (target same-sandbox))
+(allow sysctl-read)
+;; No IP, Unix sockets, launchd job creation, or Mach service lookup.
