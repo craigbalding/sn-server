@@ -134,7 +134,9 @@ if [ -n "$ACCOUNT_EMAIL" ] && [ -n "$EXPIRATION_UTC" ]; then
 fi
 ```
 
-Start the server again and sign in or refresh subscription features in your client. Provisioning runs locally as the user who owns the state directory. If port 13128 is already in use, append a free port to the provisioning command. Choose a port outside your Serve mappings.
+Start the server again after `File entitlement saved.` This confirms that the mini recorded the local subscription and upload quota. Provisioning runs locally as the user who owns the state directory. If port 13128 is already in use, append a free port to the provisioning command. Choose a port outside your Serve mappings.
+
+The official app checks a separate subscription for **Super notes** and **encrypted files** when you sign in to a custom sync server. On desktop or web, open **Preferences → General → Offline activation**, enter your Standard Notes offline subscription code for a plan that includes those features, and select **Submit**. The client confirms activation. Try attaching a small file to a note. [Standard Notes offline subscription guide](https://standardnotes.com/help/59/can-i-use-standard-notes-totally-offline)
 
 ### Install the user LaunchAgent
 
@@ -145,17 +147,16 @@ LABEL=org.standardnotes.home-server
 DOMAIN="gui/$(id -u)"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 umask 077
-mkdir -p "$HOME/Library/LaunchAgents"
-cp -n "$REPO/packages/home-server/deploy/$LABEL.plist" "$PLIST"
-plutil -replace ProgramArguments.0 -string "$REPO/packages/home-server/deploy/start.sh" "$PLIST"
-plutil -replace ProgramArguments.1 -string "$STATE" "$PLIST"
-plutil -replace ProgramArguments.2 -string "$ORIGIN" "$PLIST"
-plutil -replace ProgramArguments.3 -string "$PORT" "$PLIST"
-plutil -replace EnvironmentVariables.SN_NODE_BIN -string "$SN_NODE_BIN" "$PLIST"
-plutil -replace StandardOutPath -string "$STATE/home-server.log" "$PLIST"
-plutil -replace StandardErrorPath -string "$STATE/home-server.error.log" "$PLIST"
-plutil -lint "$PLIST"
-launchctl bootstrap "$DOMAIN" "$PLIST"
+ARGS=$(/usr/bin/python3 -I -c 'import json, sys; print(json.dumps(sys.argv[1:]))' \
+  "${REPO:?}/packages/home-server/deploy/start.sh" "${STATE:?}" "${ORIGIN:?}" "${PORT:?}") &&
+  mkdir -p "$HOME/Library/LaunchAgents" &&
+  cp -n "$REPO/packages/home-server/deploy/$LABEL.plist" "$PLIST" &&
+  plutil -replace ProgramArguments -json "$ARGS" "$PLIST" &&
+  plutil -replace EnvironmentVariables.SN_NODE_BIN -string "${SN_NODE_BIN:?}" "$PLIST" &&
+  plutil -replace StandardOutPath -string "$STATE/home-server.log" "$PLIST" &&
+  plutil -replace StandardErrorPath -string "$STATE/home-server.error.log" "$PLIST" &&
+  plutil -lint "$PLIST" &&
+  launchctl bootstrap "$DOMAIN" "$PLIST"
 ```
 
 Use `launchctl print "$DOMAIN/$LABEL"` for status and `launchctl bootout "$DOMAIN/$LABEL"` to stop. Run `bootstrap` again to start after stopping. Inspect the two log files and the health check after startups. To uninstall, stop the agent, remove its plist, and leave the state directory in place. If the Serve mapping at 443 is dedicated to this server, remove it with `tailscale serve --https=443 off` after inspecting `tailscale serve status`. Keep any unrelated Serve mappings.

@@ -13,6 +13,7 @@
   (literal "/") (literal (param "SOURCE")) (literal (param "SQLITE"))
   (literal "/opt/homebrew/etc/openssl@3/openssl.cnf")
   (literal "/opt/homebrew/etc/openssl＠3/openssl.cnf")
+  (literal "/opt/homebrew/etc/openssl@4/openssl.cnf")
   (subpath "/private/var/db/dyld") (subpath "/private/var/db/timezone")
   (literal "/private/etc/localtime")
   (literal "/dev/urandom") (literal "/dev/random") (literal "/dev/zero")

@@ -20,7 +20,7 @@ For the fresh-install regression, start from a guest snapshot where `/Library/Pr
 
 ```sh
 cd "$(git rev-parse --show-toplevel)" &&
-  PATH="/opt/homebrew/opt/openssl@3/bin:$PATH" /usr/bin/python3 -I -B packages/home-server/deploy/test-nightly.py --tart-fresh
+  PATH="/opt/homebrew/opt/openssl@3/bin:/opt/homebrew/opt/openssl@4/bin:$PATH" /usr/bin/python3 -I -B packages/home-server/deploy/test-nightly.py --tart-fresh
 ```
 
 For a guest with an existing helper parent, use the following block. The installer checks that the service user and `sn-build` can traverse the directory and preserves its permissions and ACLs.
@@ -28,7 +28,7 @@ For a guest with an existing helper parent, use the following block. The install
 ```sh
 cd "$(git rev-parse --show-toplevel)" &&
   ./packages/home-server/deploy/install-updater.sh --helpers-only &&
-  PATH="/opt/homebrew/opt/openssl@3/bin:$PATH" /usr/bin/python3 -I -B packages/home-server/deploy/test-nightly.py --tart
+  PATH="/opt/homebrew/opt/openssl@3/bin:/opt/homebrew/opt/openssl@4/bin:$PATH" /usr/bin/python3 -I -B packages/home-server/deploy/test-nightly.py --tart
 ```
 
 Record the printed commit and final `PASS`. The rehearsal uses the exact checkout, the passwordless worker, the full sandboxed build and the service smoke test. It exercises a closed window, a failed trial and a successful promotion using a temporary LaunchAgent, private state and locally trusted HTTPS proxy. Its clock overrides apply only inside that test process. The production updater always reads the actual local clock and public `main`. On the mini, the live health checks use the real Serve HTTPS URL with certificate verification.

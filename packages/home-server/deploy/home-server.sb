@@ -22,7 +22,8 @@
 ;; Homebrew Node loads OpenSSL configuration from etc during initialization.
 (allow file-read-data
   (literal (string-append (param "BREW_PREFIX") "/etc/openssl@3/openssl.cnf"))
-  (literal (string-append (param "BREW_PREFIX") "/etc/openssl＠3/openssl.cnf")))
+  (literal (string-append (param "BREW_PREFIX") "/etc/openssl＠3/openssl.cnf"))
+  (literal (string-append (param "BREW_PREFIX") "/etc/openssl@4/openssl.cnf")))
 (allow file-read-data
   (literal (string-append (param "REPO") "/.pnp.cjs"))
   (literal (string-append (param "REPO") "/package.json"))
