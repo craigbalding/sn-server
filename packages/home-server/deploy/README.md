@@ -134,7 +134,9 @@ if [ -n "$ACCOUNT_EMAIL" ] && [ -n "$EXPIRATION_UTC" ]; then
 fi
 ```
 
-Start the server again and sign in or refresh subscription features in your client. Provisioning runs locally as the user who owns the state directory. If port 13128 is already in use, append a free port to the provisioning command. Choose a port outside your Serve mappings.
+Start the server again after `File entitlement saved.` This confirms that the mini recorded the local subscription and upload quota. Provisioning runs locally as the user who owns the state directory. If port 13128 is already in use, append a free port to the provisioning command. Choose a port outside your Serve mappings.
+
+The official app checks a separate subscription for **Super notes** and **encrypted files** when you sign in to a custom sync server. On desktop or web, open **Preferences → General → Offline activation**, enter your Standard Notes offline subscription code for a plan that includes those features, and select **Submit**. The client confirms activation. Try attaching a small file to a note. [Standard Notes offline subscription guide](https://standardnotes.com/help/59/can-i-use-standard-notes-totally-offline)
 
 ### Install the user LaunchAgent
 
