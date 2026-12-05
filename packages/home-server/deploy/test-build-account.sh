@@ -10,6 +10,21 @@ if [ "$uid" -eq 0 ] || [ "$uid" = "$(id -u)" ]; then fail "Use a separate Standa
 case " $(id -Gn "$builder") " in *" admin "*) fail "$builder belongs to admin." ;; esac
 [ "$(/usr/bin/dscl . -read "/Users/$builder" UserShell)" = "UserShell: /usr/bin/false" ] ||
   fail "$builder needs the noninteractive shell in the guide."
+# Both entry points lock the same file for the lifetime of the build shell.
+build_lock="/Users/Shared/.org.standardnotes.home-server-build-$uid.lock"
+if [ ! -e "$build_lock" ]; then
+  (umask 022; set -C; : > "$build_lock") 2>/dev/null || [ -f "$build_lock" ] || fail "Cannot create $build_lock"
+fi
+if [ ! -f "$build_lock" ] || [ -L "$build_lock" ]; then fail "Expected a regular file at $build_lock"; fi
+exec 9<"$build_lock"
+/usr/bin/python3 -I - <<'PY'
+import fcntl, os, sys
+try:
+    fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    print("A Home Server build is already running.", file=sys.stderr)
+    sys.exit(os.EX_TEMPFAIL)
+PY
 tools=/Library/PrivilegedHelperTools/org.standardnotes.home-server-update
 destination=
 case "$#" in
@@ -27,15 +42,6 @@ case "$#" in
     ;;
   *) fail "Run without arguments for the interactive build." ;;
 esac
-idle_builder() {
-  if /usr/bin/pgrep -u "$uid" >/dev/null; then
-    fail "$builder has running processes. Use an idle build account."
-  else
-    [ "$?" -eq 1 ] || fail "Could not check for existing build processes."
-  fi
-}
-idle_builder
-
 node=/opt/homebrew/opt/node@24/bin/node
 [ -x "$node" ] || fail "Install Homebrew node@24 first."
 # Exercise dyld as the builder before starting any project code. The unattended worker does this itself.
@@ -126,7 +132,6 @@ yarn workspace @standardnotes/auth-server node -e '
   })'
 BUILD
 )
-idle_builder
 # The service user takes only generated directories. All scripts that execute
 # before runtime Seatbelt, the profile, PnP loader and cache come from Git.
 release=${destination:-$lab/release}
