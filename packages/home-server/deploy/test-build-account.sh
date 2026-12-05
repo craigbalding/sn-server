@@ -146,7 +146,7 @@ if [ -n "$destination" ]; then
     cmp "$tools/$name" "$release/$deploy/$name"
   done
 fi
-PATH="/opt/homebrew/opt/openssl@3/bin:$PATH" SN_NODE_BIN="$node" python3 -I "$release/$deploy/test-standalone.py"
+PATH="/opt/homebrew/opt/openssl@3/bin:/opt/homebrew/opt/openssl@4/bin:$PATH" SN_NODE_BIN="$node" python3 -I "$release/$deploy/test-standalone.py"
 if [ -n "$destination" ]; then
   echo "PASS $rev: tested release is in $release"
 else
